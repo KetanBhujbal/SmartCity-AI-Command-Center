@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Road surface -->
+    <path
+        android:pathData="M10,70 L98,70 L98,90 L10,90 Z"
+        android:fillColor="#374151"/>
+
+    <!-- Road lines -->
+    <path
+        android:pathData="M46,75 L62,75 L62,80 L46,80 Z"
+        android:fillColor="#F59E0B"/>
+
+    <!-- Pothole circle -->
+    <path
+        android:pathData="M54,78 m-10,0 a10,6 0 1,0 20,0 a10,6 0 1,0 -20,0"
+        android:fillColor="#1A73E8"/>
+
+    <!-- Detection box -->
+    <path
+        android:pathData="M39,66 L69,66 L69,88 L39,88 Z"
+        android:strokeColor="#1A73E8"
+        android:strokeWidth="3"
+        android:fillColor="#00000000"/>
+
+    <!-- Corner accents -->
+    <path android:pathData="M39,66 L47,66" android:strokeColor="#1A73E8" android:strokeWidth="4"/>
+    <path android:pathData="M39,66 L39,74" android:strokeColor="#1A73E8" android:strokeWidth="4"/>
+    <path android:pathData="M61,66 L69,66" android:strokeColor="#1A73E8" android:strokeWidth="4"/>
+    <path android:pathData="M69,66 L69,74" android:strokeColor="#1A73E8" android:strokeWidth="4"/>
+    <path android:pathData="M39,80 L39,88" android:strokeColor="#1A73E8" android:strokeWidth="4"/>
+    <path android:pathData="M39,88 L47,88" android:strokeColor="#1A73E8" android:strokeWidth="4"/>
+    <path android:pathData="M69,80 L69,88" android:strokeColor="#1A73E8" android:strokeWidth="4"/>
+    <path android:pathData="M61,88 L69,88" android:strokeColor="#1A73E8" android:strokeWidth="4"/>
+
+    <!-- App title dot -->
+    <path
+        android:pathData="M54,30 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0"
+        android:fillColor="#1A73E8"/>
+    <path
+        android:pathData="M54,40 L54,58"
+        android:strokeColor="#1A73E8"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"/>
+</vector>

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<navigation xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/nav_worker"
+    app:startDestination="@id/nav_worker_dashboard">
+
+    <fragment
+        android:id="@+id/nav_worker_dashboard"
+        android:name="com.pothole.detector.ui.worker.WorkerDashboardFragment"
+        android:label="Dashboard">
+        <action
+            android:id="@+id/action_dashboard_to_jobs"
+            app:destination="@id/nav_worker_jobs" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/nav_worker_jobs"
+        android:name="com.pothole.detector.ui.worker.WorkerJobsFragment"
+        android:label="My Jobs">
+        <action
+            android:id="@+id/action_jobs_to_detail"
+            app:destination="@id/nav_worker_job_detail" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/nav_worker_job_detail"
+        android:name="com.pothole.detector.ui.worker.WorkerJobDetailFragment"
+        android:label="Job Detail">
+        <argument
+            android:name="assignmentId"
+            app:argType="string"
+            android:defaultValue="" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/nav_worker_profile"
+        android:name="com.pothole.detector.ui.worker.WorkerProfileFragment"
+        android:label="Profile">
+        <action
+            android:id="@+id/action_worker_profile_to_notifications"
+            app:destination="@id/nav_worker_notifications"/>
+    </fragment>
+
+    <fragment
+        android:id="@+id/nav_worker_notifications"
+        android:name="com.pothole.detector.ui.worker.WorkerNotificationsFragment"
+        android:label="Notifications"/>
+
+</navigation>

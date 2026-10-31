@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="utf-8"?>
+<navigation xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/nav_graph"
+    app:startDestination="@id/nav_home">
+
+    <fragment android:id="@+id/nav_home"
+        android:name="com.pothole.detector.ui.fragments.HomeFragment"
+        android:label="Home">
+        <action android:id="@+id/action_home_to_camera"
+            app:destination="@id/nav_camera"/>
+        <action android:id="@+id/action_home_to_gallery"
+            app:destination="@id/nav_gallery"/>
+        <action android:id="@+id/action_home_to_two_view"
+            app:destination="@id/nav_two_view"
+            app:enterAnim="@android:anim/fade_in"
+            app:exitAnim="@android:anim/fade_out"/>
+    </fragment>
+
+    <fragment android:id="@+id/nav_camera"
+        android:name="com.pothole.detector.ui.fragments.CameraFragment"
+        android:label="Camera">
+        <action android:id="@+id/action_camera_to_detect"
+            app:destination="@id/nav_detect"/>
+    </fragment>
+
+    <fragment android:id="@+id/nav_gallery"
+        android:name="com.pothole.detector.ui.fragments.GalleryFragment"
+        android:label="Gallery">
+        <action android:id="@+id/action_gallery_to_detect"
+            app:destination="@id/nav_detect"/>
+    </fragment>
+
+    <fragment android:id="@+id/nav_detect"
+        android:name="com.pothole.detector.ui.fragments.DetectFragment"
+        android:label="Detecting">
+        <action android:id="@+id/action_detect_to_result"
+            app:destination="@id/nav_result"
+            app:popUpTo="@id/nav_home"
+            app:popUpToInclusive="false"
+            app:enterAnim="@android:anim/fade_in"
+            app:exitAnim="@android:anim/fade_out"/>
+    </fragment>
+
+    <fragment android:id="@+id/nav_result"
+        android:name="com.pothole.detector.ui.fragments.ResultFragment"
+        android:label="Result"/>
+
+    <fragment android:id="@+id/nav_location"
+        android:name="com.pothole.detector.ui.fragments.LocationFragment"
+        android:label="Location"/>
+
+    <fragment android:id="@+id/nav_history"
+        android:name="com.pothole.detector.ui.fragments.HistoryFragment"
+        android:label="History">
+        <action android:id="@+id/action_history_to_details"
+            app:destination="@id/nav_details"/>
+    </fragment>
+
+    <fragment android:id="@+id/nav_details"
+        android:name="com.pothole.detector.ui.fragments.DetailsFragment"
+        android:label="Details">
+        <argument android:name="detectionId"
+            app:argType="string"
+            android:defaultValue=""/>
+        <argument android:name="report_id"
+            app:argType="string"
+            android:defaultValue=""/>
+    </fragment>
+
+    <fragment android:id="@+id/nav_map"
+        android:name="com.pothole.detector.ui.fragments.MapFragment"
+        android:label="Map">
+        <action android:id="@+id/action_map_to_details"
+            app:destination="@id/nav_details"/>
+    </fragment>
+
+    <fragment android:id="@+id/nav_settings"
+        android:name="com.pothole.detector.ui.fragments.SettingsFragment"
+        android:label="Settings"/>
+
+    <fragment android:id="@+id/nav_profile"
+        android:name="com.pothole.detector.ui.fragments.ProfileFragment"
+        android:label="Profile">
+        <action android:id="@+id/action_profile_to_settings"
+            app:destination="@id/nav_settings"/>
+        <action android:id="@+id/action_profile_to_notifications"
+            app:destination="@id/nav_notifications"/>
+    </fragment>
+
+    <fragment android:id="@+id/nav_notifications"
+        android:name="com.pothole.detector.ui.fragments.NotificationsFragment"
+        android:label="Notifications">
+        <action android:id="@+id/action_notifications_to_details"
+            app:destination="@id/nav_details"/>
+    </fragment>
+
+    <!-- detailsFragment alias for navigation from notifications -->
+    <fragment android:id="@+id/detailsFragment"
+        android:name="com.pothole.detector.ui.fragments.DetailsFragment"
+        android:label="Details">
+        <argument android:name="report_id"
+            app:argType="string"
+            android:defaultValue=""/>
+    </fragment>
+
+    <!-- ── Two-photo reporting flow ── -->
+    <fragment android:id="@+id/nav_two_view"
+        android:name="com.pothole.detector.ui.fragments.TwoViewFragment"
+        android:label="Two-Photo Report">
+        <action android:id="@+id/action_two_view_to_result"
+            app:destination="@id/nav_two_view_result"
+            app:enterAnim="@android:anim/fade_in"
+            app:exitAnim="@android:anim/fade_out"/>
+    </fragment>
+
+    <fragment android:id="@+id/nav_two_view_result"
+        android:name="com.pothole.detector.ui.fragments.TwoViewResultFragment"
+        android:label="Assessment Result"/>
+
+</navigation>

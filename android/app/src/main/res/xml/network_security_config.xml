@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+        Allow cleartext (HTTP) traffic for local/dev backend access.
+        This is needed for the Android app to reach the FastAPI backend
+        running on your PC during development.
+
+        Android 9+ blocks all cleartext by default. The <domain-config>
+        blocks below only whitelist specific IPs, so any other address
+        (e.g. a LAN IP that changes when you reconnect to Wi-Fi/hotspot,
+        like 10.62.44.107) would still be blocked and NOT covered by
+        android:usesCleartextTraffic in the manifest, because a
+        networkSecurityConfig takes precedence over that flag once set.
+
+        The <base-config> below fixes this generally for dev builds by
+        permitting cleartext traffic to ANY host by default, while the
+        domain-configs are kept for documentation/clarity.
+
+        ⚠ For a release/production build, replace this with HTTPS only
+        and remove <base-config cleartextTrafficPermitted="true">.
+    -->
+
+    <base-config cleartextTrafficPermitted="true" />
+
+    <!-- Emulator: 10.0.2.2 routes to host machine loopback -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+
+    <!-- Physical device: any private LAN IP (192.168.x.x, 10.x.x.x, 172.16-31.x.x) -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">10.44.101.107</domain>
+        <domain includeSubdomains="false">10.62.44.107</domain>
+    </domain-config>
+
+    <!-- Wildcard for entire 192.168.x.x range -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">192.168.0.0</domain>
+        <domain includeSubdomains="true">192.168.1.0</domain>
+        <domain includeSubdomains="true">192.168.56.0</domain>
+    </domain-config>
+
+    <!-- localhost for any local testing -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

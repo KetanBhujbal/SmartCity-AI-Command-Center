@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  html, body, #map { height: 100%; margin: 0; background: #0f172a; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script>
+var map = L.map('map', { zoomControl: true }).setView([20.5937, 78.9629], 5);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; OpenStreetMap'
+}).addTo(map);
+var pins = [];
+
+function setMarkers(json) {
+  pins.forEach(function (m) { map.removeLayer(m); });
+  pins = [];
+  var data = JSON.parse(json);
+  var bounds = [];
+  data.forEach(function (p) {
+    var color = p.severity === 'high' ? '#FF5252'
+              : p.severity === 'medium' ? '#F59E0B' : '#4CAF50';
+    var icon = L.divIcon({
+      className: '',
+      iconSize: [18, 18],
+      iconAnchor: [9, 9],
+      html: '<div style="width:18px;height:18px;border-radius:50%;background:' + color + ';border:2px solid #fff;box-shadow:0 0 4px rgba(0,0,0,.45)"></div>'
+    });
+    var marker = L.marker([p.lat, p.lng], { icon: icon }).addTo(map);
+    marker.bindPopup('<b>' + (p.label || 'Report') + '</b><br>' + (p.snippet || ''));
+    marker.on('click', function () {
+      if (window.Android && p.id) Android.onMarker(p.id);
+    });
+    pins.push(marker);
+    bounds.push([p.lat, p.lng]);
+  });
+  if (bounds.length === 1) map.setView(bounds[0], 16);
+  else if (bounds.length > 1) map.fitBounds(bounds, { padding: [48, 48] });
+  setTimeout(function () { map.invalidateSize(); }, 200);
+}
+</script>
+</body>
+</html>

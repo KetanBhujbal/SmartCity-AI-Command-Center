@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Pothole Detection — Admin Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #0F0F1A;
+    --surface:  #1A1A2E;
+    --border:   #2A2A40;
+    --primary:  #6C63FF;
+    --low:      #22C55E;
+    --medium:   #F59E0B;
+    --high:     #EF4444;
+    --text:     #E2E8F0;
+    --muted:    #8892A4;
+  }
+
+  body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* ── Header ── */
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 14px 24px; background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0; z-index: 1000;
+  }
+  header h1 { font-size: 18px; font-weight: 700; }
+  header h1 span { color: var(--primary); }
+  .badge { font-size: 12px; background: var(--primary); padding: 3px 10px; border-radius: 20px; font-weight: 600; }
+  .spacer { flex: 1; }
+  .stat { text-align: center; }
+  .stat-val { font-size: 22px; font-weight: 700; }
+  .stat-lbl { font-size: 11px; color: var(--muted); }
+  .stat-val.low    { color: var(--low); }
+  .stat-val.medium { color: var(--medium); }
+  .stat-val.high   { color: var(--high); }
+
+  /* ── Toolbar ── */
+  .toolbar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 24px; background: var(--surface);
+    border-bottom: 1px solid var(--border); flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .filter-group { display: flex; gap: 4px; }
+  .filter-label { font-size: 12px; color: var(--muted); margin-right: 4px; display: flex; align-items: center; }
+  .btn { padding: 6px 14px; border-radius: 20px; border: 1px solid var(--border); background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 500; cursor: pointer; transition: all 0.15s; font-family: inherit; }
+  .btn:hover { border-color: var(--primary); color: var(--text); }
+  .btn.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn.sev-low.active    { background: var(--low);    border-color: var(--low);    color: #000; }
+  .btn.sev-med.active    { background: var(--medium); border-color: var(--medium); color: #000; }
+  .btn.sev-high.active   { background: var(--high);   border-color: var(--high);   color: #fff; }
+  .divider { width: 1px; height: 24px; background: var(--border); }
+  .refresh-btn { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+
+  /* ── Main content ── */
+  .content { display: flex; flex: 1; overflow: hidden; }
+  #map { flex: 1; }
+
+  /* ── Side panel ── */
+  .side { width: 340px; flex-shrink: 0; background: var(--surface); border-left: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
+  .side-header { padding: 16px; border-bottom: 1px solid var(--border); font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; }
+  #count-badge { font-size: 12px; background: var(--border); padding: 2px 8px; border-radius: 10px; }
+  .report-list { flex: 1; overflow-y: auto; }
+  .report-item {
+    padding: 12px 16px; border-bottom: 1px solid var(--border);
+    cursor: pointer; transition: background 0.1s;
+    display: flex; gap: 10px; align-items: flex-start;
+  }
+  .report-item:hover { background: rgba(108,99,255,0.1); }
+  .report-item.selected { background: rgba(108,99,255,0.2); border-left: 3px solid var(--primary); }
+  .sev-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; margin-top: 4px; }
+  .sev-dot.low    { background: var(--low); }
+  .sev-dot.medium { background: var(--medium); }
+  .sev-dot.high   { background: var(--high); }
+  .item-info { flex: 1; min-width: 0; }
+  .item-id { font-size: 12px; color: var(--muted); font-family: monospace; }
+  .item-meta { font-size: 13px; font-weight: 500; }
+  .item-date { font-size: 11px; color: var(--muted); }
+  .no-gps { font-size: 10px; color: var(--medium); background: rgba(245,158,11,0.1); border-radius: 4px; padding: 1px 5px; }
+
+  /* ── Detail panel ── */
+  .detail-panel {
+    position: absolute; right: 340px; bottom: 20px;
+    width: 360px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 16px;
+    z-index: 1000; overflow: hidden;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+    display: none;
+  }
+  .detail-panel.show { display: block; }
+  .dp-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  .dp-title { font-size: 13px; font-weight: 600; }
+  .close-btn { cursor: pointer; color: var(--muted); font-size: 18px; background: none; border: none; color: var(--muted); font-family: inherit; }
+  .dp-img { width: 100%; height: 180px; object-fit: cover; background: var(--bg); }
+  .dp-img-placeholder { width: 100%; height: 120px; background: var(--bg); display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; }
+  .dp-body { padding: 14px 16px; }
+  .dp-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .dp-row:last-child { border-bottom: none; }
+  .dp-key { color: var(--muted); }
+  .dp-val { font-weight: 500; max-width: 200px; text-align: right; word-break: break-all; }
+  .severity-chip { padding: 2px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+  .severity-chip.low    { background: rgba(34,197,94,0.2);  color: var(--low); }
+  .severity-chip.medium { background: rgba(245,158,11,0.2); color: var(--medium); }
+  .severity-chip.high   { background: rgba(239,68,68,0.2);  color: var(--high); }
+  .status-chip { padding: 2px 10px; border-radius: 12px; font-size: 12px; background: rgba(108,99,255,0.2); color: var(--primary); }
+
+  /* ── No-GPS table ── */
+  .nogps-section { border-top: 1px solid var(--border); padding: 0; }
+  .nogps-header { padding: 10px 16px; font-size: 13px; font-weight: 600; background: rgba(245,158,11,0.05); display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .nogps-table { width: 100%; border-collapse: collapse; font-size: 12px; display: none; }
+  .nogps-table.show { display: table; }
+  .nogps-table th { padding: 6px 10px; color: var(--muted); text-align: left; border-bottom: 1px solid var(--border); }
+  .nogps-table td { padding: 6px 10px; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .nogps-table tr:hover td { background: rgba(108,99,255,0.1); }
+
+  /* ── Leaflet popup override ── */
+  .leaflet-popup-content-wrapper { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 4px 24px rgba(0,0,0,0.5); }
+  .leaflet-popup-tip { background: var(--surface); }
+  .leaflet-popup-content { margin: 0; padding: 14px; font-family: 'Inter', sans-serif; }
+  .popup-title { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+  .popup-row { display: flex; justify-content: space-between; font-size: 12px; padding: 3px 0; }
+  .popup-key { color: var(--muted); }
+  .popup-btn { margin-top: 10px; width: 100%; padding: 6px; background: var(--primary); border: none; border-radius: 8px; color: #fff; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 600; }
+
+  /* ── Loading overlay ── */
+  #loading { position: fixed; inset: 0; background: rgba(15,15,26,0.85); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 9999; gap: 16px; }
+  .spinner { width: 40px; height: 40px; border: 3px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .error-msg { background: rgba(239,68,68,0.1); border: 1px solid var(--high); border-radius: 12px; padding: 16px 24px; text-align: center; max-width: 340px; }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  @media (max-width: 768px) {
+    .side { display: none; }
+    .detail-panel { right: 10px; width: calc(100vw - 20px); }
+  }
+</style>
+</head>
+<body>
+
+<!-- Loading -->
+<div id="loading">
+  <div class="spinner"></div>
+  <p style="color:var(--muted)">Loading pothole data…</p>
+</div>
+
+<!-- Header -->
+<header>
+  <div>
+    <h1>🕳 Pothole <span>Admin</span></h1>
+    <div style="font-size:11px;color:var(--muted)">Leaflet + OpenStreetMap · Real DB coordinates only</div>
+  </div>
+  <span class="badge">Phase 6</span>
+  <div class="spacer"></div>
+  <div class="stat"><div class="stat-val" id="s-total">—</div><div class="stat-lbl">Total</div></div>
+  <div style="width:24px"></div>
+  <div class="stat"><div class="stat-val low" id="s-low">—</div><div class="stat-lbl">Low</div></div>
+  <div style="width:24px"></div>
+  <div class="stat"><div class="stat-val medium" id="s-med">—</div><div class="stat-lbl">Medium</div></div>
+  <div style="width:24px"></div>
+  <div class="stat"><div class="stat-val high" id="s-high">—</div><div class="stat-lbl">High</div></div>
+</header>
+
+<!-- Toolbar -->
+<div class="toolbar">
+  <span class="filter-label">Severity:</span>
+  <div class="filter-group" id="sev-filters">
+    <button class="btn active" data-sev="all">All</button>
+    <button class="btn sev-low"  data-sev="low">Low</button>
+    <button class="btn sev-med"  data-sev="medium">Medium</button>
+    <button class="btn sev-high" data-sev="high">High</button>
+  </div>
+  <div class="divider"></div>
+  <span class="filter-label">Status:</span>
+  <div class="filter-group" id="status-filters">
+    <button class="btn active" data-status="all">All</button>
+    <button class="btn" data-status="pending">Pending</button>
+    <button class="btn" data-status="resolved">Resolved</button>
+  </div>
+  <button class="btn refresh-btn" onclick="loadData()">⟳ Refresh</button>
+</div>
+
+<!-- Main content -->
+<div class="content">
+  <div id="map"></div>
+
+  <!-- Detail popup -->
+  <div class="detail-panel" id="detail-panel">
+    <div class="dp-header">
+      <span class="dp-title" id="dp-id">—</span>
+      <button class="close-btn" onclick="closeDetail()">✕</button>
+    </div>
+    <div id="dp-img-wrap"></div>
+    <div class="dp-body" id="dp-body"></div>
+  </div>
+
+  <!-- Side panel -->
+  <div class="side">
+    <div class="side-header">
+      Reports <span id="count-badge">0</span>
+    </div>
+    <div class="report-list" id="report-list"></div>
+    <!-- No-GPS table -->
+    <div class="nogps-section" id="nogps-section" style="display:none">
+      <div class="nogps-header" onclick="toggleNoGPS()">
+        ⚠ Reports without GPS <span id="nogps-count"></span>
+        <span style="margin-left:auto;color:var(--muted);font-size:11px" id="nogps-toggle-label">▲ Hide</span>
+      </div>
+      <table class="nogps-table show" id="nogps-table">
+        <thead><tr><th>ID</th><th>Severity</th><th>Date</th></tr></thead>
+        <tbody id="nogps-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ── Config ──────────────────────────────────────────────────────────────────
+const API = `${location.origin}/api/v1/reports/map`;
+const UPLOADS_BASE = `${location.origin}/uploads/`;
+
+// Severity colours matching the app
+const SEV_COLOR = { low: '#22C55E', medium: '#F59E0B', high: '#EF4444' };
+const SEV_SHADOW = { low: 'rgba(34,197,94,0.4)', medium: 'rgba(245,158,11,0.4)', high: 'rgba(239,68,68,0.4)' };
+
+// ── State ────────────────────────────────────────────────────────────────────
+let allData = [];
+let markers = {};
+let selectedId = null;
+let sevFilter = 'all';
+let statusFilter = 'all';
+let noGPSShown = true;
+
+// ── Map init ─────────────────────────────────────────────────────────────────
+const map = L.map('map', { zoomControl: true }).setView([20.5937, 78.9629], 5); // India center
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  maxZoom: 19,
+}).addTo(map);
+
+// ── Custom marker icon ───────────────────────────────────────────────────────
+function makeIcon(sev) {
+  const c = SEV_COLOR[sev] || '#6C63FF';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="42" viewBox="0 0 32 42">
+    <defs><filter id="sh"><feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="${c}" flood-opacity="0.5"/></filter></defs>
+    <ellipse cx="16" cy="40" rx="8" ry="3" fill="rgba(0,0,0,0.2)"/>
+    <path d="M16 1C9.373 1 4 6.373 4 13c0 9 12 27 12 27S28 22 28 13C28 6.373 22.627 1 16 1z"
+          fill="${c}" filter="url(#sh)"/>
+    <circle cx="16" cy="13" r="6" fill="rgba(255,255,255,0.3)"/>
+    <text x="16" y="17" font-size="9" text-anchor="middle" fill="#fff" font-family="Arial" font-weight="bold">
+      ${sev === 'high' ? 'H' : sev === 'medium' ? 'M' : 'L'}
+    </text>
+  </svg>`;
+  return L.divIcon({
+    html: svg,
+    className: '',
+    iconSize: [32, 42],
+    iconAnchor: [16, 42],
+    popupAnchor: [0, -42],
+  });
+}
+
+// ── Data loading ─────────────────────────────────────────────────────────────
+async function loadData() {
+  document.getElementById('loading').style.display = 'flex';
+  try {
+    const res = await fetch(API);
+    if (!res.ok) throw new Error(`Server returned ${res.status}`);
+    allData = await res.json();
+    renderAll();
+    document.getElementById('loading').style.display = 'none';
+  } catch (err) {
+    document.getElementById('loading').innerHTML = `
+      <div class="error-msg">
+        <div style="font-size:24px;margin-bottom:8px">⚠</div>
+        <div style="font-weight:600;margin-bottom:6px">Could not load data</div>
+        <div style="font-size:12px;color:var(--muted)">${err.message}</div>
+        <button class="popup-btn" style="margin-top:12px" onclick="loadData()">Retry</button>
+      </div>`;
+  }
+}
+
+// ── Filter & render ──────────────────────────────────────────────────────────
+function filtered() {
+  return allData.filter(r => {
+    if (sevFilter !== 'all' && r.severity !== sevFilter) return false;
+    if (statusFilter !== 'all' && r.status !== statusFilter) return false;
+    return true;
+  });
+}
+
+function renderAll() {
+  const data = filtered();
+
+  // Update header stats
+  document.getElementById('s-total').textContent = allData.length;
+  document.getElementById('s-low').textContent   = allData.filter(r => r.severity === 'low').length;
+  document.getElementById('s-med').textContent   = allData.filter(r => r.severity === 'medium').length;
+  document.getElementById('s-high').textContent  = allData.filter(r => r.severity === 'high').length;
+
+  // Clear existing markers
+  Object.values(markers).forEach(m => map.removeLayer(m));
+  markers = {};
+
+  // Separate real vs no-GPS
+  const withGPS    = data.filter(r => r.latitude !== 0 || r.longitude !== 0);
+  const withoutGPS = data.filter(r => r.latitude === 0 && r.longitude === 0);
+
+  // Add markers for real coordinates
+  const latLngs = [];
+  withGPS.forEach(r => {
+    const ll = [r.latitude, r.longitude];
+    latLngs.push(ll);
+    const m = L.marker(ll, { icon: makeIcon(r.severity) });
+    m.bindPopup(buildPopup(r));
+    m.on('click', () => showDetail(r));
+    m.addTo(map);
+    markers[r.id] = m;
+  });
+
+  // Fit bounds if we have real markers
+  if (latLngs.length > 0) {
+    map.fitBounds(latLngs, { padding: [40, 40], maxZoom: 15 });
+  }
+
+  // Side panel list
+  renderList(data, withoutGPS);
+
+  // No-GPS table
+  const sec = document.getElementById('nogps-section');
+  if (withoutGPS.length > 0) {
+    sec.style.display = 'block';
+    document.getElementById('nogps-count').textContent = `(${withoutGPS.length})`;
+    const tbody = document.getElementById('nogps-tbody');
+    tbody.innerHTML = '';
+    withoutGPS.forEach(r => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td style="font-family:monospace;color:var(--muted)">${r.id.substring(0,8)}…</td>
+        <td><span style="color:${SEV_COLOR[r.severity]}">${r.severity}</span></td>
+        <td>${new Date(r.detected_at).toLocaleDateString()}</td>`;
+      tr.onclick = () => showDetail(r);
+      tbody.appendChild(tr);
+    });
+  } else {
+    sec.style.display = 'none';
+  }
+
+  document.getElementById('count-badge').textContent = data.length;
+}
+
+function renderList(data, nogps) {
+  const list = document.getElementById('report-list');
+  list.innerHTML = '';
+  const withGPS = data.filter(r => r.latitude !== 0 || r.longitude !== 0);
+  withGPS.forEach(r => {
+    const div = document.createElement('div');
+    div.className = `report-item${r.id === selectedId ? ' selected' : ''}`;
+    div.dataset.id = r.id;
+    div.innerHTML = `
+      <div class="sev-dot ${r.severity}"></div>
+      <div class="item-info">
+        <div class="item-id">${r.id.substring(0,8)}…</div>
+        <div class="item-meta">${capitalise(r.severity)} · ${capitalise(r.status)}</div>
+        <div class="item-date">${new Date(r.detected_at).toLocaleString()}</div>
+      </div>`;
+    div.onclick = () => {
+      showDetail(r);
+      if (markers[r.id]) {
+        markers[r.id].openPopup();
+        map.panTo([r.latitude, r.longitude]);
+      }
+    };
+    list.appendChild(div);
+  });
+}
+
+// ── Popup content ────────────────────────────────────────────────────────────
+function buildPopup(r) {
+  return `<div class="popup-title">🕳 ${capitalise(r.severity)} Pothole</div>
+    <div class="popup-row"><span class="popup-key">Severity</span><span style="color:${SEV_COLOR[r.severity]};font-weight:600">${capitalise(r.severity)}</span></div>
+    <div class="popup-row"><span class="popup-key">Priority</span><span>${capitalise(r.priority)}</span></div>
+    <div class="popup-row"><span class="popup-key">Confidence</span><span>${(r.confidence*100).toFixed(0)}%</span></div>
+    <div class="popup-row"><span class="popup-key">Status</span><span>${capitalise(r.status)}</span></div>
+    <div class="popup-row"><span class="popup-key">Lat / Lng</span><span>${r.latitude.toFixed(5)}, ${r.longitude.toFixed(5)}</span></div>
+    <button class="popup-btn" onclick="showDetailById('${r.id}')">View Details</button>`;
+}
+
+// ── Detail panel ─────────────────────────────────────────────────────────────
+function showDetailById(id) {
+  const r = allData.find(x => String(x.id) === id);
+  if (r) showDetail(r);
+}
+
+function showDetail(r) {
+  selectedId = r.id;
+
+  // Highlight list item
+  document.querySelectorAll('.report-item').forEach(el => {
+    el.classList.toggle('selected', el.dataset.id === r.id);
+  });
+
+  document.getElementById('dp-id').textContent = r.id.substring(0, 18) + '…';
+
+  // Image
+  const imgWrap = document.getElementById('dp-img-wrap');
+  if (r.image_url) {
+    const src = r.image_url.startsWith('http') ? r.image_url : UPLOADS_BASE + r.image_url.replace(/^\/?(uploads\/)?/, '');
+    imgWrap.innerHTML = `<img class="dp-img" src="${src}" alt="Pothole" onerror="this.outerHTML='<div class=dp-img-placeholder>No image available</div>'"/>`;
+  } else {
+    imgWrap.innerHTML = `<div class="dp-img-placeholder">📷 No image stored</div>`;
+  }
+
+  // Body rows
+  const hasGPS = r.latitude !== 0 || r.longitude !== 0;
+  document.getElementById('dp-body').innerHTML = `
+    <div class="dp-row"><span class="dp-key">ID</span><span class="dp-val" style="font-family:monospace;font-size:11px">${r.id}</span></div>
+    <div class="dp-row"><span class="dp-key">Severity</span><span class="dp-val"><span class="severity-chip ${r.severity}">${capitalise(r.severity)}</span></span></div>
+    <div class="dp-row"><span class="dp-key">Priority</span><span class="dp-val">${capitalise(r.priority)}</span></div>
+    <div class="dp-row"><span class="dp-key">Confidence</span><span class="dp-val">${(r.confidence*100).toFixed(1)}%</span></div>
+    <div class="dp-row"><span class="dp-key">Status</span><span class="dp-val"><span class="status-chip">${capitalise(r.status)}</span></span></div>
+    <div class="dp-row"><span class="dp-key">Date</span><span class="dp-val">${new Date(r.detected_at).toLocaleString()}</span></div>
+    <div class="dp-row"><span class="dp-key">Latitude</span><span class="dp-val">${hasGPS ? r.latitude.toFixed(6) : '⚠ No GPS data'}</span></div>
+    <div class="dp-row"><span class="dp-key">Longitude</span><span class="dp-val">${hasGPS ? r.longitude.toFixed(6) : '⚠ No GPS data'}</span></div>
+    ${r.address ? `<div class="dp-row"><span class="dp-key">Address</span><span class="dp-val">${r.address}</span></div>` : ''}
+  `;
+
+  document.getElementById('detail-panel').classList.add('show');
+}
+
+function closeDetail() {
+  document.getElementById('detail-panel').classList.remove('show');
+  selectedId = null;
+  document.querySelectorAll('.report-item').forEach(el => el.classList.remove('selected'));
+}
+
+function toggleNoGPS() {
+  noGPSShown = !noGPSShown;
+  document.getElementById('nogps-table').classList.toggle('show', noGPSShown);
+  document.getElementById('nogps-toggle-label').textContent = noGPSShown ? '▲ Hide' : '▼ Show';
+}
+
+// ── Filter listeners ─────────────────────────────────────────────────────────
+document.getElementById('sev-filters').addEventListener('click', e => {
+  if (!e.target.dataset.sev) return;
+  document.querySelectorAll('#sev-filters .btn').forEach(b => b.classList.remove('active'));
+  e.target.classList.add('active');
+  sevFilter = e.target.dataset.sev;
+  renderAll();
+});
+
+document.getElementById('status-filters').addEventListener('click', e => {
+  if (!e.target.dataset.status) return;
+  document.querySelectorAll('#status-filters .btn').forEach(b => b.classList.remove('active'));
+  e.target.classList.add('active');
+  statusFilter = e.target.dataset.status;
+  renderAll();
+});
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+function capitalise(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : '—'; }
+
+// ── Boot ─────────────────────────────────────────────────────────────────────
+loadData();
+</script>
+</body>
+</html>

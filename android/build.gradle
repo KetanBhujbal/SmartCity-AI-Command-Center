@@ -1,0 +1,19 @@
+// Top-level build.gradle (Groovy)
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.2.2'
+        classpath 'com.google.dagger:hilt-android-gradle-plugin:2.51.1'
+    }
+}
+
+// ── Redirect build output outside OneDrive to prevent file-locking by sync ──
+// OneDrive locks files in its sync queue; generated Hilt sources live inside
+// app/build which sits inside OneDrive. Moving buildDir to C:\AndroidBuilds
+// eliminates the locking problem entirely.
+allprojects {
+    buildDir = "C:/AndroidBuilds/pothole/${project.name}"
+}

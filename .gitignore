@@ -1,0 +1,15 @@
+.env
+__pycache__/
+node_modules/
+*.pyc
+uploads/
+.DS_Store
+*.db
+*.log
+android/local.properties
+android/.gradle/
+android/build/
+android/app/google-services.json
+**/*firebase-adminsdk*.json
+**/firebase-service-account.json
+backend/secrets/

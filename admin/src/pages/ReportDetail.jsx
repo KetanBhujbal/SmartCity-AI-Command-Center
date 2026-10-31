@@ -1,0 +1,847 @@
+import React, { useEffect, useState, useCallback } from 'react'
+import { useParams, useNavigate } from 'react-router-dom'
+import {
+  fetchReport, updateStatus, confirmDuplicate,
+  fetchNearbyWorkers, assignWorker, reassignWorker,
+  approveCompletion, rejectCompletion,
+  overrideAssessment,
+} from '../api'
+
+const STATUS_FLOW = ['pending', 'verified', 'assigned', 'in_progress', 'completed_by_worker', 'resolved']
+
+const DUP_COLORS = {
+  NONE:      { bg: 'transparent', border: 'transparent', text: 'var(--muted)' },
+  POSSIBLE:  { bg: 'rgba(245,166,35,0.12)', border: '#F5A623', text: '#F5A623' },
+  CONFIRMED: { bg: '#FEE2E2', border: '#FECACA', text: '#991B1B' },
+  REJECTED:  { bg: '#DCFCE7', border: '#BBF7D0', text: '#166534' },
+}
+
+function Badge({ cls, text }) {
+  return <span className={`badge badge-${cls}`}>{text}</span>
+}
+
+function Toast({ msg, type, onClose }) {
+  useEffect(() => { const t = setTimeout(onClose, 4000); return () => clearTimeout(t) }, [onClose])
+  return <div className={`toast ${type}`}>{msg}</div>
+}
+
+// ── Assign Worker Panel ───────────────────────────────────────────────────────
+function AssignWorkerPanel({ reportId, reportStatus, assignmentId, afterImageUrl, completionNotes, onAssigned }) {
+  const [workers, setWorkers]   = useState([])
+  const [loading, setLoading]   = useState(false)
+  const [assigning, setAssigning] = useState(null)
+  const [loaded, setLoaded]     = useState(false)
+  const [rejectReason, setRejectReason] = useState('')
+  const [showRejectInput, setShowRejectInput] = useState(null)
+
+  const loadWorkers = useCallback(() => {
+    setLoading(true)
+    fetchNearbyWorkers(reportId, 15)
+      .then(w => { setWorkers(w); setLoaded(true) })
+      .catch(() => {})
+      .finally(() => setLoading(false))
+  }, [reportId])
+
+  async function handleAssign(workerId) {
+    setAssigning(workerId)
+    try {
+      if (reportStatus === 'assigned') {
+        await reassignWorker(reportId, workerId)
+      } else {
+        await assignWorker(reportId, workerId)
+      }
+      onAssigned()
+    } catch (e) {
+      alert(e.message)
+    } finally {
+      setAssigning(null)
+    }
+  }
+
+  async function handleApprove(id) {
+    try {
+      await approveCompletion(id)
+      onAssigned()
+    } catch (e) { alert(e?.detail || e?.message || 'Failed to approve') }
+  }
+
+  async function handleReject(id) {
+    if (!rejectReason.trim()) return
+    try {
+      await rejectCompletion(id, rejectReason)
+      setShowRejectInput(null)
+      setRejectReason('')
+      onAssigned()
+    } catch (e) { alert(e?.detail || e?.message || 'Failed to reject') }
+  }
+
+  const canAssign = ['verified', 'assigned'].includes(reportStatus)
+
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <div className="card-title">👷 Worker Assignment</div>
+
+      {canAssign && (
+        <>
+          {!loaded ? (
+            <button
+              onClick={loadWorkers}
+              style={{ padding: '9px 20px', borderRadius: 8, border: 'none', background: 'var(--primary)', color: '#fff', cursor: 'pointer', fontWeight: 600 }}>
+              {loading ? 'Loading Workers…' : '🔍 Find Nearby Workers'}
+            </button>
+          ) : (
+            <>
+              <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 0 }}>
+                Workers sorted by distance from pothole location. Available workers shown first.
+              </p>
+              {workers.length === 0 ? (
+                <div style={{ color: 'var(--muted)', fontSize: 13 }}>No workers found.</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {workers.map((w, i) => (
+                    <div key={w.id} style={{
+                      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                      padding: '12px 14px', borderRadius: 10,
+                      background: w.availability_status === 'available' ? 'rgba(34,197,94,0.06)' : 'var(--surface-2)',
+                      border: `1px solid ${w.availability_status === 'available' ? 'rgba(34,197,94,0.3)' : 'var(--border)'}`,
+                    }}>
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: 14 }}>
+                          {i === 0 && w.availability_status === 'available' && (
+                            <span style={{ fontSize: 10, background: 'var(--low)', color: '#fff', borderRadius: 4, padding: '1px 5px', marginRight: 6 }}>★ RECOMMENDED</span>
+                          )}
+                          {w.full_name}
+                          <span style={{ marginLeft: 8, fontFamily: 'monospace', fontSize: 11, color: 'var(--muted)' }}>{w.worker_id}</span>
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                          📍 {w.area} &nbsp;·&nbsp;
+                          📏 {w.distance_km === 9999 ? '? km' : `${w.distance_km} km`} &nbsp;·&nbsp;
+                          🔧 {w.active_jobs} active jobs
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <span style={{
+                          fontSize: 11, padding: '3px 8px', borderRadius: 20,
+                          background: w.availability_status === 'available' ? 'rgba(34,197,94,0.2)' : 'rgba(245,158,11,0.2)',
+                          color: w.availability_status === 'available' ? '#16a34a' : '#b45309',
+                        }}>
+                          {w.availability_status}
+                        </span>
+                        <button
+                          onClick={() => handleAssign(w.id)}
+                          disabled={assigning === w.id}
+                          style={{
+                            padding: '6px 16px', borderRadius: 8, border: 'none',
+                            background: 'var(--primary)', color: '#fff', fontWeight: 600,
+                            cursor: 'pointer', fontSize: 12, opacity: assigning === w.id ? 0.6 : 1,
+                          }}>
+                          {assigning === w.id ? '…' : (reportStatus === 'assigned' ? 'Reassign' : 'Assign')}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </>
+      )}
+
+      {reportStatus === 'completed_by_worker' && (
+        <div style={{ marginTop: 8 }}>
+          <p style={{ fontSize: 13, color: '#0ea5e9', fontWeight: 600, marginTop: 0 }}>
+            🔍 Worker has marked this as completed. Please verify the repair.
+          </p>
+
+          {/* Before / After image comparison */}
+          {afterImageUrl && (
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 6, fontWeight: 600 }}>📸 After-Repair Photo (uploaded by worker)</div>
+              <img
+                src={afterImageUrl}
+                alt="After repair"
+                style={{ width: '100%', maxHeight: 240, objectFit: 'cover', borderRadius: 10, border: '1px solid var(--border)' }}
+                onError={e => { e.target.style.display = 'none' }}
+              />
+            </div>
+          )}
+          {!afterImageUrl && (
+            <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 10 }}>⚠ Worker did not upload an after-repair photo.</div>
+          )}
+
+          {/* Completion notes */}
+          {completionNotes && (
+            <div style={{ fontSize: 13, color: 'var(--text)', background: 'var(--surface-2)', borderRadius: 8, padding: '8px 12px', marginBottom: 12 }}>
+              📝 <strong>Worker notes:</strong> {completionNotes}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <button
+              onClick={() => handleApprove(assignmentId)}
+              style={{ padding: '9px 20px', borderRadius: 8, border: 'none', background: 'var(--low)', color: '#fff', fontWeight: 600, cursor: 'pointer' }}>
+              ✅ Approve Repair → Resolved
+            </button>
+            <button
+              onClick={() => setShowRejectInput('reject')}
+              style={{ padding: '9px 20px', borderRadius: 8, border: '1px solid var(--high)', background: 'none', color: 'var(--high)', fontWeight: 600, cursor: 'pointer' }}>
+              ❌ Reject — Rework Required
+            </button>
+          </div>
+          {showRejectInput === 'reject' && (
+            <div style={{ marginTop: 12 }}>
+              <textarea
+                rows={2}
+                placeholder="Reason for rejection (e.g. Pothole still visible…)"
+                value={rejectReason}
+                onChange={e => setRejectReason(e.target.value)}
+                style={{ width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, padding: 10, color: 'var(--text)', boxSizing: 'border-box' }}
+              />
+              <button
+                onClick={() => handleReject(assignmentId)}
+                style={{ marginTop: 8, padding: '8px 18px', borderRadius: 8, border: 'none', background: 'var(--high)', color: '#fff', fontWeight: 600, cursor: 'pointer' }}>
+                Send Rejection
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!canAssign && reportStatus !== 'completed_by_worker' && (
+        <div style={{ color: 'var(--muted)', fontSize: 13 }}>
+          {reportStatus === 'pending' && 'Verify this report first before assigning a worker.'}
+          {reportStatus === 'in_progress' && 'Worker is currently working on this complaint.'}
+          {reportStatus === 'resolved' && '✔ This complaint is resolved.'}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function MeasurementPanel({ r }) {
+  const factors = Array.isArray(r.severity_factors) ? r.severity_factors : []
+  const warnings = Array.isArray(r.measurement_warnings) ? r.measurement_warnings : []
+  const requests = Array.isArray(r.photo_requests) ? r.photo_requests : []
+  const extras = Array.isArray(r.images) ? r.images.filter(img => img.view_role === 'extra') : []
+  const size = r.measurement_unit === 'cm' && r.length_cm != null
+    ? `${r.length_cm} cm × ${r.width_cm} cm (${r.area_cm2} cm²)`
+    : r.length_px != null
+      ? `${Math.round(r.length_px)} × ${Math.round(r.width_px)} px (not centimetres)`
+      : 'Unknown'
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
+        <div>
+          <div style={{ fontSize: 11, color: 'var(--muted)' }}>Length × width</div>
+          <div style={{ fontSize: 13, color: 'var(--text)' }}>{size}</div>
+        </div>
+        <div>
+          <div style={{ fontSize: 11, color: 'var(--muted)' }}>Depth</div>
+          <div style={{ fontSize: 13, color: 'var(--text)' }}>
+            {r.depth_cm != null ? `${r.depth_cm} cm (reference scale)` : (r.depth_note || 'Unknown / Requires Additional Measurement')}
+          </div>
+        </div>
+      </div>
+      {r.measurement_confidence != null && (
+        <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 8 }}>
+          Measurement confidence: {(r.measurement_confidence * 100).toFixed(0)}%
+          {r.measurement_method ? ` · ${r.measurement_method}` : ''}
+          {r.road_type ? ` · road ${r.road_type}` : ''}
+          {r.traffic_importance ? ` · traffic ${r.traffic_importance}` : ''}
+        </div>
+      )}
+      {factors.length > 0 && (
+        <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 8 }}>
+          {factors.map((factor, i) => (
+            <div key={i}><strong style={{ color: 'var(--text)' }}>{factor.factor}:</strong> {factor.value} — {factor.effect}</div>
+          ))}
+        </div>
+      )}
+      {warnings.map((warning, i) => (
+        <div key={i} style={{ fontSize: 12, color: '#92400E', marginBottom: 4 }}>{warning}</div>
+      ))}
+      {requests.map((request, i) => (
+        <div key={i} style={{ fontSize: 12, color: '#94A3B8', marginBottom: 4 }}>
+          Another {request.view} photo: {request.reason}
+        </div>
+      ))}
+      {extras.length > 0 && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 8 }}>
+          {extras.map((img, i) => (
+            <div key={img.image_url || i}>
+              <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 4 }}>EXTRA ANGLE</div>
+              <img src={img.image_url} alt="Extra angle"
+                style={{ width: '100%', height: 90, objectFit: 'cover', borderRadius: 8 }}
+                onError={e => { e.target.style.display = 'none' }} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── Dual Assessment Panel ─────────────────────────────────────────────────────
+function DualAssessmentPanel({ r, onOverrideSuccess }) {
+  const isDual = r.report_type === 'dual' || r.top_view_image_path
+  const [overrideSeverity, setOverrideSeverity] = useState('')
+  const [overridePriority, setOverridePriority] = useState('')
+  const [overrideReason, setOverrideReason]     = useState('')
+  const [saving, setSaving] = useState(false)
+
+  if (!isDual) return null
+
+  const ca = {
+    severity:          r.combined_severity,
+    priority_score:    r.priority_score,
+    priority_category: r.priority_category,
+    quality:           r.assessment_quality,
+    explanation:       r.assessment_explanation,
+    manual_review:     r.manual_review_required,
+  }
+
+  const severityColor = s => ({ HIGH: '#DC2626', MEDIUM: '#B45309', LOW: '#15803D' }[s] || 'var(--muted)')
+
+  async function handleOverride() {
+    if (!overrideReason.trim()) { alert('Please enter an override reason.'); return }
+    if (!overrideSeverity && overridePriority === '') { alert('Set at least one of severity or priority score.'); return }
+    setSaving(true)
+    try {
+      const payload = { reason: overrideReason }
+      if (overrideSeverity) payload.severity = overrideSeverity
+      if (overridePriority !== '') payload.priority_score = parseFloat(overridePriority)
+      await overrideAssessment(r.id, payload)
+      onOverrideSuccess()
+    } catch (e) {
+      alert(e.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <div className="card-title">📸📐 Two-View Assessment</div>
+
+      {/* Disclaimer */}
+      <div style={{ fontSize: 12, color: 'var(--muted)', background: 'var(--surface2)', borderRadius: 8, padding: '8px 12px', marginBottom: 14, lineHeight: 1.6 }}>
+        Confidence is detection certainty, not severity.
+        Centimetres appear only when a ruler or camera calibration was supplied.
+        Depth stays “Unknown / Requires Additional Measurement” unless a side-view reference scale was supplied.
+      </div>
+
+      {/* Combined result row */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginBottom: 14 }}>
+        <div>
+          <div style={{ fontSize: 11, color: 'var(--muted)' }}>Combined Severity</div>
+          <div style={{ fontSize: 20, fontWeight: 700, color: severityColor(ca.severity) }}>
+            {ca.severity || '—'}
+          </div>
+          {r.admin_verified_severity && (
+            <div style={{ fontSize: 11, color: '#15803D', marginTop: 2 }}>Admin: {r.admin_verified_severity}</div>
+          )}
+        </div>
+        <div>
+          <div style={{ fontSize: 11, color: 'var(--muted)' }}>Priority Score</div>
+          <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--text)' }}>
+            {ca.priority_score != null ? ca.priority_score.toFixed(0) : '—'}
+          </div>
+          {r.admin_override_priority != null && (
+            <div style={{ fontSize: 11, color: '#15803D', marginTop: 2 }}>Admin: {r.admin_override_priority.toFixed(0)}</div>
+          )}
+        </div>
+        <div>
+          <div style={{ fontSize: 11, color: 'var(--muted)' }}>Category</div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', marginTop: 4 }}>
+            {ca.priority_category || '—'}
+          </div>
+        </div>
+      </div>
+
+      {/* Quality + manual review flags */}
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
+        {ca.quality && (
+          <span style={{ fontSize: 12, color: 'var(--muted)' }}>Quality: <strong style={{ color: 'var(--text)' }}>{ca.quality}</strong></span>
+        )}
+        {ca.manual_review && (
+          <span style={{ fontSize: 12, background: '#FFF7ED', color: '#92400E', borderRadius: 6, padding: '2px 10px' }}>⚠ Needs Manual Review</span>
+        )}
+        {r.model_version_two_view && (
+          <span style={{ fontSize: 11, color: '#64748b' }}>Model: {r.model_version_two_view}</span>
+        )}
+      </div>
+
+      <MeasurementPanel r={r} />
+
+      {/* AI explanation */}
+      {ca.explanation && (
+        <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.6, marginBottom: 14, borderLeft: '2px solid var(--border)', paddingLeft: 10 }}>
+          {ca.explanation}
+        </div>
+      )}
+
+      {/* View images side-by-side */}
+      {(r.top_view_image_path || r.side_view_image_path) && (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 14 }}>
+          <div>
+            <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 4 }}>📷 TOP VIEW</div>
+            {r.top_view_image_path
+              ? <img src={r.top_view_image_path} alt="Top view"
+                  style={{ width: '100%', height: 140, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)' }}
+                  onError={e => { e.target.style.display = 'none' }} />
+              : <div style={{ height: 140, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--muted)', background: 'var(--surface-2)', borderRadius: 8 }}>N/A</div>
+            }
+            {r.top_view_confidence != null && (
+              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>Conf: {(r.top_view_confidence * 100).toFixed(0)}%</div>
+            )}
+          </div>
+          <div>
+            <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 4 }}>📐 SIDE VIEW</div>
+            {r.side_view_image_path
+              ? <img src={r.side_view_image_path} alt="Side view"
+                  style={{ width: '100%', height: 140, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)' }}
+                  onError={e => { e.target.style.display = 'none' }} />
+              : <div style={{ height: 140, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--muted)', background: 'var(--surface-2)', borderRadius: 8 }}>N/A</div>
+            }
+            <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
+              {r.depth_note || 'Depth: Unknown / Requires Additional Measurement'}
+            </div>
+            {r.side_view_confidence != null && (
+              <div style={{ fontSize: 11, color: 'var(--muted)' }}>Conf: {(r.side_view_confidence * 100).toFixed(0)}%</div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Admin override form */}
+      <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, marginTop: 4 }}>
+        <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', marginBottom: 10 }}>🔧 Admin Override</div>
+        <div style={{ fontSize: 11, color: '#64748b', marginBottom: 10 }}>
+          Original AI values are preserved. Your override is recorded separately in the audit trail.
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label style={{ fontSize: 12 }}>Override Severity</label>
+            <select value={overrideSeverity} onChange={e => setOverrideSeverity(e.target.value)}>
+              <option value="">— keep AI value —</option>
+              <option value="LOW">LOW</option>
+              <option value="MEDIUM">MEDIUM</option>
+              <option value="HIGH">HIGH</option>
+            </select>
+          </div>
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label style={{ fontSize: 12 }}>Override Priority Score (0–100)</label>
+            <input type="number" min="0" max="100" step="0.5"
+              placeholder="— keep AI value —"
+              value={overridePriority}
+              onChange={e => setOverridePriority(e.target.value)} />
+          </div>
+        </div>
+        <div className="form-group">
+          <label style={{ fontSize: 12 }}>Override Reason (required)</label>
+          <textarea rows={2}
+            placeholder="Explain why you are overriding the AI assessment…"
+            value={overrideReason}
+            onChange={e => setOverrideReason(e.target.value)} />
+        </div>
+        <button className="btn btn-primary" onClick={handleOverride}
+          disabled={saving || !overrideReason.trim()}
+          style={{ width: '100%', justifyContent: 'center' }}>
+          {saving ? 'Saving…' : '💾 Save Override'}
+        </button>
+        {r.admin_override_reason && (
+          <div style={{ marginTop: 10, fontSize: 12, color: '#15803D', background: '#F0FDF4', borderRadius: 8, padding: '8px 12px' }}>
+            ✓ Previous override: "{r.admin_override_reason}"
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ── Main component ─────────────────────────────────────────────────────────────
+export default function ReportDetail() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const [report, setReport]   = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError]     = useState('')
+  const [newStatus, setNewStatus] = useState('')
+  const [reason, setReason]   = useState('')
+  const [updating, setUpdating] = useState(false)
+  const [dupUpdating, setDupUpdating] = useState(false)
+  const [toast, setToast]     = useState(null)
+
+  const loadReport = useCallback(() => {
+    fetchReport(id)
+      .then(r => { setReport(r); setNewStatus(r.status) })
+      .catch(e => setError(e.message))
+      .finally(() => setLoading(false))
+  }, [id])
+
+  useEffect(() => { loadReport() }, [loadReport])
+
+  async function handleStatusUpdate() {
+    if (newStatus === report.status) return
+    setUpdating(true)
+    try {
+      await updateStatus(id, newStatus, reason)
+      setReport(prev => ({ ...prev, status: newStatus }))
+      setToast({ msg: `Status updated to ${newStatus.replace(/_/g, ' ')}`, type: 'success' })
+      setReason('')
+    } catch (e) {
+      setToast({ msg: e.message, type: 'error' })
+    } finally {
+      setUpdating(false)
+    }
+  }
+
+  async function handleDuplicateAction(action) {
+    setDupUpdating(true)
+    try {
+      const updated = await confirmDuplicate(id, action)
+      setReport(prev => ({ ...prev, duplicate_status: updated.duplicate_status }))
+      const label = action === 'confirm' ? 'Confirmed as duplicate' : 'Marked as valid report'
+      setToast({ msg: `✓ ${label}`, type: 'success' })
+    } catch (e) {
+      setToast({ msg: e.message, type: 'error' })
+    } finally {
+      setDupUpdating(false)
+    }
+  }
+
+  if (loading) return <div className="spinner-wrap"><div className="spinner"/></div>
+  if (error)   return <div className="empty"><div className="empty-icon">⚠</div><p>{error}</p></div>
+  if (!report) return null
+
+  const r = report
+  const dupStatus = r.duplicate_status || 'NONE'
+  const dupColor  = DUP_COLORS[dupStatus] || DUP_COLORS.NONE
+  const hasDup    = dupStatus !== 'NONE'
+
+  return (
+    <div>
+      {toast && <Toast msg={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
+
+      {/* Back + ID */}
+      <div style={{ marginBottom: 20, display: 'flex', gap: 10, alignItems: 'center' }}>
+        <button className="btn btn-ghost" onClick={() => navigate(-1)}>← Back</button>
+        <span style={{ fontFamily: 'monospace', fontSize: 13, color: 'var(--muted)' }}>{r.id}</span>
+      </div>
+
+      {/* ── Duplicate Banner ── */}
+      {hasDup && (
+        <div style={{
+          marginBottom: 20,
+          padding: '16px 20px',
+          borderRadius: 12,
+          border: `1.5px solid ${dupColor.border}`,
+          background: dupColor.bg,
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+            <span style={{ fontSize: 20 }}>
+              {dupStatus === 'CONFIRMED' ? '🔴' : dupStatus === 'REJECTED' ? '✅' : '⚠️'}
+            </span>
+            <strong style={{ color: dupColor.text, fontSize: 15 }}>
+              {dupStatus === 'POSSIBLE'  && 'Possible Duplicate Pothole'}
+              {dupStatus === 'CONFIRMED' && 'Confirmed Duplicate'}
+              {dupStatus === 'REJECTED'  && 'Marked as Valid Report'}
+            </strong>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 20px', marginBottom: 12 }}>
+            {r.duplicate_of && (
+              <div className="detail-row">
+                <span className="detail-key">Existing Complaint</span>
+                <span className="detail-val" style={{ fontFamily: 'monospace', fontSize: 12 }}>
+                  {r.duplicate_of.substring(0, 8)}…
+                </span>
+              </div>
+            )}
+            {r.duplicate_similarity != null && (
+              <div className="detail-row">
+                <span className="detail-key">Image Similarity</span>
+                <span className="detail-val" style={{ color: dupColor.text, fontWeight: 600 }}>
+                  {r.duplicate_similarity.toFixed(1)}%
+                </span>
+              </div>
+            )}
+            {r.duplicate_distance_meters != null && (
+              <div className="detail-row">
+                <span className="detail-key">Distance</span>
+                <span className="detail-val">{r.duplicate_distance_meters.toFixed(1)} m</span>
+              </div>
+            )}
+            <div className="detail-row">
+              <span className="detail-key">User Choice</span>
+              <span className="detail-val">
+                {r.user_confirmed_submission ? '⚡ Submit Anyway' : 'Normal Submit'}
+              </span>
+            </div>
+          </div>
+
+          {dupStatus === 'POSSIBLE' && (
+            <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
+              <button
+                className="btn btn-primary"
+                style={{ background: '#15803D', borderColor: '#15803D', fontSize: 13 }}
+                disabled={dupUpdating}
+                onClick={() => handleDuplicateAction('reject')}
+              >
+                ✓ Mark as Valid Report
+              </button>
+              <button
+                className="btn btn-ghost"
+                style={{ borderColor: '#DC2626', color: '#DC2626', fontSize: 13 }}
+                disabled={dupUpdating}
+                onClick={() => handleDuplicateAction('confirm')}
+              >
+                🔴 Confirm Duplicate
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="detail-grid">
+
+        {/* ── Left column ──────────────────────────────────── */}
+        <div>
+          {/* Image */}
+          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+            {r.image_url
+              ? <img className="detail-image" src={r.image_url} alt="pothole"
+                  style={{ width: '100%', maxHeight: 300, objectFit: 'cover', display: 'block' }}
+                  onError={e => { e.target.style.display = 'none' }} />
+              : <div style={{ height: 200, display: 'flex', alignItems: 'center',
+                  justifyContent: 'center', fontSize: 40, color: 'var(--muted)' }}>📷</div>
+            }
+          </div>
+
+          {/* Status update */}
+          <div className="card" style={{ marginTop: 16 }}>
+            <div className="card-title">🔄 Update Status</div>
+            <div className="form-group">
+              <label>New Status</label>
+              <select value={newStatus} onChange={e => setNewStatus(e.target.value)}>
+                {STATUS_FLOW.map(s => (
+                  <option key={s} value={s}>
+                    {s.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="form-group">
+              <label>Reason (optional)</label>
+              <textarea rows={2} value={reason} onChange={e => setReason(e.target.value)}
+                placeholder="Admin note for this status change…" />
+            </div>
+            <button className="btn btn-primary" onClick={handleStatusUpdate}
+              disabled={updating || newStatus === report.status}
+              style={{ width: '100%', justifyContent: 'center' }}>
+              {updating ? 'Updating…' : 'Update Status'}
+            </button>
+          </div>
+
+          {/* Worker Assignment Panel */}
+          <AssignWorkerPanel
+            reportId={r.id}
+            reportStatus={r.status}
+            assignmentId={r.assignment?.assignment_id}
+            afterImageUrl={r.assignment?.after_image_url}
+            completionNotes={r.assignment?.completion_notes}
+            onAssigned={() => { setLoading(true); loadReport(); setToast({ msg: 'Assignment updated!', type: 'success' }) }}
+          />
+
+          {/* Before / After comparison (standalone card when not in panel) */}
+          {r.status === 'completed_by_worker' && r.assignment?.after_image_url && (
+            <div className="card" style={{ marginTop: 16, padding: 0, overflow: 'hidden' }}>
+              <div style={{ padding: '12px 16px 8px', fontWeight: 600, fontSize: 13 }}>🔄 Before vs After</div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
+                <div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)', padding: '0 8px 4px', textAlign: 'center' }}>BEFORE</div>
+                  {r.image_url
+                    ? <img src={r.image_url} alt="Before" style={{ width: '100%', height: 160, objectFit: 'cover', display: 'block' }} />
+                    : <div style={{ height: 160, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--muted)' }}>📷</div>
+                  }
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)', padding: '0 8px 4px', textAlign: 'center' }}>AFTER</div>
+                  <img src={r.assignment.after_image_url} alt="After" style={{ width: '100%', height: 160, objectFit: 'cover', display: 'block' }}
+                    onError={e => { e.target.style.display = 'none' }} />
+                </div>
+              </div>
+            </div>
+          )}
+
+        </div>{/* ── end left column ── */}
+
+        {/* ── Right column ─────────────────────────────────── */}
+        <div>
+
+          {/* Reporter Info card */}
+          <div className="card" style={{
+            marginBottom: 16,
+            background: r.reporter?.name ? 'var(--primary-s)' : undefined,
+            border: r.reporter?.name ? '1px solid #BFDBFE' : undefined
+          }}>
+            <div className="card-title">👤 Reporter Info</div>
+            {r.reporter?.name ? (
+              <>
+                <div className="detail-row">
+                  <span className="detail-key">Name</span>
+                  <span className="detail-val" style={{ fontWeight: 600 }}>{r.reporter.name}</span>
+                </div>
+                {r.reporter.email && (
+                  <div className="detail-row">
+                    <span className="detail-key">Email</span>
+                    <span className="detail-val">
+                      <a href={`mailto:${r.reporter.email}`} style={{ color: 'var(--primary)' }}>
+                        {r.reporter.email}
+                      </a>
+                    </span>
+                  </div>
+                )}
+                {r.reporter.phone && (
+                  <div className="detail-row">
+                    <span className="detail-key">Mobile</span>
+                    <span className="detail-val">
+                      <a href={`tel:${r.reporter.phone}`} style={{ color: 'var(--primary)' }}>
+                        📞 {r.reporter.phone}
+                      </a>
+                    </span>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div style={{ color: 'var(--muted)', fontSize: 13 }}>
+                Anonymous submission — user not logged in
+              </div>
+            )}
+          </div>
+
+          {/* Report Details card */}
+          <div className="card">
+            <div className="card-title">📄 Report Details</div>
+
+            <div className="detail-row">
+              <span className="detail-key">Pothole ID</span>
+              <span className="detail-val" style={{ fontFamily: 'monospace', fontSize: 12 }}>{r.id}</span>
+            </div>
+            <div className="detail-row">
+              <span className="detail-key">Severity</span>
+              <span className="detail-val"><Badge cls={r.severity} text={r.severity} /></span>
+            </div>
+            <div className="detail-row">
+              <span className="detail-key">Priority</span>
+              <span className="detail-val"><Badge cls={r.priority} text={r.priority} /></span>
+            </div>
+            <div className="detail-row">
+              <span className="detail-key">Confidence</span>
+              <span className="detail-val">{(r.confidence * 100).toFixed(1)}%</span>
+            </div>
+            <div className="detail-row">
+              <span className="detail-key">Status</span>
+              <span className="detail-val">
+                <Badge cls={r.status} text={r.status?.replace(/_/g, ' ')} />
+              </span>
+            </div>
+            <div className="detail-row">
+              <span className="detail-key">Dup. Status</span>
+              <span className="detail-val" style={{ color: dupColor.text, fontWeight: dupStatus !== 'NONE' ? 600 : 400 }}>
+                {dupStatus}
+              </span>
+            </div>
+            <div className="detail-row">
+              <span className="detail-key">Detected At</span>
+              <span className="detail-val" style={{ fontSize: 12 }}>
+                {new Date(r.detected_at).toLocaleString()}
+              </span>
+            </div>
+            <div className="detail-row">
+              <span className="detail-key">Created At</span>
+              <span className="detail-val" style={{ fontSize: 12 }}>
+                {new Date(r.created_at).toLocaleString()}
+              </span>
+            </div>
+
+            {/* GPS */}
+            {(r.latitude !== 0 || r.longitude !== 0) && (
+              <>
+                <div className="detail-row">
+                  <span className="detail-key">Latitude</span>
+                  <span className="detail-val">{r.latitude?.toFixed(6)}</span>
+                </div>
+                <div className="detail-row">
+                  <span className="detail-key">Longitude</span>
+                  <span className="detail-val">{r.longitude?.toFixed(6)}</span>
+                </div>
+                {r.address && (
+                  <div className="detail-row">
+                    <span className="detail-key">Address</span>
+                    <span className="detail-val" style={{ fontSize: 12 }}>{r.address}</span>
+                  </div>
+                )}
+                <div className="detail-row">
+                  <span className="detail-key">Map</span>
+                  <span className="detail-val">
+                    <a href={`https://maps.google.com/?q=${r.latitude},${r.longitude}`}
+                      target="_blank" rel="noreferrer" style={{ color: 'var(--primary)' }}>
+                      Open in Google Maps ↗
+                    </a>
+                  </span>
+                </div>
+              </>
+            )}
+
+            <div className="detail-row">
+              <span className="detail-key">Pothole Area</span>
+              <span className="detail-val">{(r.pothole_area_ratio * 100).toFixed(2)}% of frame</span>
+            </div>
+            <div className="detail-row">
+              <span className="detail-key">Image Size</span>
+              <span className="detail-val">{r.image_width} × {r.image_height} px</span>
+            </div>
+
+            {r.notes && (
+              <div className="detail-row">
+                <span className="detail-key">Notes</span>
+                <span className="detail-val">{r.notes}</span>
+              </div>
+            )}
+
+            {/* Status history */}
+            {r.status_history?.length > 0 && (
+              <div style={{ marginTop: 16 }}>
+                <div className="card-title" style={{ fontSize: 13, marginBottom: 8 }}>
+                  🕐 Status History
+                </div>
+                {r.status_history.map((h, i) => (
+                  <div key={i} style={{
+                    fontSize: 12, padding: '6px 0',
+                    borderBottom: '1px solid var(--border)', color: 'var(--muted)'
+                  }}>
+                    <Badge cls={h.from_status} text={h.from_status} />
+                    {' → '}
+                    <Badge cls={h.to_status} text={h.to_status} />
+                    {h.reason && <span style={{ marginLeft: 8 }}>"{h.reason}"</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Two-view assessment panel */}
+          <DualAssessmentPanel
+            r={r}
+            onOverrideSuccess={() => {
+              setToast({ msg: '✓ Assessment override saved', type: 'success' })
+              loadReport()
+            }}
+          />
+
+        </div>
+      </div>
+    </div>
+  )
+}

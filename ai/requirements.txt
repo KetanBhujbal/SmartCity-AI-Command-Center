@@ -1,0 +1,20 @@
+# AI Pothole Detection — Python dependencies
+# Install with: pip install -r requirements.txt
+
+# Core YOLO / deep learning
+ultralytics>=8.3.0          # YOLOv8, YOLOv11 — includes torch requirement resolution
+torch>=2.0.0                # PyTorch (CPU or CUDA depending on system)
+torchvision>=0.15.0
+
+# Image processing
+pillow>=10.4.0
+opencv-python-headless>=4.9.0  # Headless: no GUI dependency (server/CI safe)
+numpy>=1.24.0
+
+# CLI + utilities
+tqdm>=4.66.0                # Progress bars in training/inference
+pyyaml>=6.0.1               # Dataset config parsing
+
+# Testing
+pytest>=8.0.0
+pytest-cov>=5.0.0

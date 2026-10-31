@@ -1,0 +1,28 @@
+# Pothole Detection Dataset Configuration
+# YOLOv8 / Ultralytics format
+#
+# This file is used by train.py and validate.py.
+# Update the paths below to match your actual dataset location.
+#
+# Recommended dataset sources:
+#   - Roboflow Universe: https://universe.roboflow.com/search?q=pothole
+#   - "Pothole Detection" by Roboflow (annotated, YOLO format):
+#       https://universe.roboflow.com/alex-hyijv/pothole-detection-yolov8
+#
+# After downloading, extract to ai/dataset/ and verify the path structure
+# matches what is defined below.
+
+# Dataset root (relative to this file, or absolute path)
+path: .   # ai/dataset/ is the root
+
+# Image directories (relative to path)
+train: images/train
+val:   images/val
+test:  images/test   # optional — remove if no test split
+
+# Number of classes
+nc: 1
+
+# Class names (index → name)
+names:
+  0: pothole
