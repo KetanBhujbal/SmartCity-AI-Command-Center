@@ -58,6 +58,10 @@ public class WorkerDashboardFragment extends Fragment {
         binding.btnViewJobs.setOnClickListener(view ->
                 Navigation.findNavController(v).navigate(R.id.action_dashboard_to_jobs));
 
+        // Navigate to SmartCity AI Assistant
+        binding.btnWorkerChatbot.setOnClickListener(view ->
+                Navigation.findNavController(v).navigate(R.id.action_dashboard_to_chatbot));
+
         // Load assignment counts
         loadCounts();
 

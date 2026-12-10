@@ -72,16 +72,22 @@ export function isLoggedIn() { return !!token() }
 
 // ── Analytics ─────────────────────────────────────────────────────────────────
 
-export async function fetchSummary() {
-  return handle(await fetch(`${BASE}/analytics/summary`, { headers: authHeaders() }))
+export async function fetchSummary(complaintType = 'POTHOLE') {
+  const params = new URLSearchParams()
+  if (complaintType) params.set('complaint_type', complaintType)
+  return handle(await fetch(`${BASE}/analytics/summary?${params}`, { headers: authHeaders() }))
 }
 
-export async function fetchRecent(limit = 10) {
-  return handle(await fetch(`${BASE}/analytics/recent?limit=${limit}`, { headers: authHeaders() }))
+export async function fetchRecent(limit = 10, complaintType = 'POTHOLE') {
+  const params = new URLSearchParams({ limit })
+  if (complaintType) params.set('complaint_type', complaintType)
+  return handle(await fetch(`${BASE}/analytics/recent?${params}`, { headers: authHeaders() }))
 }
 
-export async function fetchByMonth() {
-  return handle(await fetch(`${BASE}/analytics/by-month`, { headers: authHeaders() }))
+export async function fetchByMonth(complaintType = 'POTHOLE') {
+  const params = new URLSearchParams()
+  if (complaintType) params.set('complaint_type', complaintType)
+  return handle(await fetch(`${BASE}/analytics/by-month?${params}`, { headers: authHeaders() }))
 }
 
 export async function fetchWorkerPerformance() {
@@ -94,13 +100,25 @@ export async function fetchUnreadCount() {
 
 // ── Reports ───────────────────────────────────────────────────────────────────
 
-export async function fetchReports({ page = 1, pageSize = 20, severity, status, priority, search, sort } = {}) {
+export async function fetchReports({
+  page = 1,
+  pageSize = 20,
+  severity,
+  status,
+  priority,
+  complaintType,
+  wasteCategory,
+  search,
+  sort,
+} = {}) {
   const params = new URLSearchParams({ page, page_size: pageSize })
-  if (severity) params.set('severity', severity)
-  if (status)   params.set('status', status)
-  if (priority) params.set('priority', priority)
-  if (search)   params.set('search', search)
-  if (sort)     params.set('sort', sort)
+  if (severity)      params.set('severity', severity)
+  if (status)        params.set('status', status)
+  if (priority)      params.set('priority', priority)
+  if (complaintType) params.set('complaint_type', complaintType)
+  if (wasteCategory) params.set('waste_category', wasteCategory)
+  if (search)        params.set('search', search)
+  if (sort)          params.set('sort', sort)
   return handle(await fetch(`${BASE}/reports/?${params}`, { headers: authHeaders() }))
 }
 
@@ -116,10 +134,15 @@ export async function updateStatus(id, status, reason = '') {
   }))
 }
 
-export async function fetchMapMarkers(severity, status) {
+export async function fetchMapMarkers(severityOrOpts, status) {
+  const opts = (severityOrOpts && typeof severityOrOpts === 'object')
+    ? severityOrOpts
+    : { severity: severityOrOpts, status }
   const params = new URLSearchParams()
-  if (severity) params.set('severity', severity)
-  if (status)   params.set('status', status)
+  if (opts.severity)      params.set('severity', opts.severity)
+  if (opts.status)        params.set('status', opts.status)
+  if (opts.complaintType) params.set('complaint_type', opts.complaintType)
+  if (opts.wasteCategory) params.set('waste_category', opts.wasteCategory)
   return handle(await fetch(`${BASE}/reports/map?${params}`, { headers: authHeaders() }))
 }
 

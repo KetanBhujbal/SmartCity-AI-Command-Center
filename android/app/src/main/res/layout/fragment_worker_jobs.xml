@@ -99,7 +99,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:gravity="center"
-            android:text="The admin will assign you pothole complaints soon."
+            android:text="@string/worker_jobs_empty_subtitle"
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 

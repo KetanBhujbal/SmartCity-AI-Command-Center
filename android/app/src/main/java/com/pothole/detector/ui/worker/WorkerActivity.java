@@ -23,6 +23,7 @@ import com.pothole.detector.data.api.ApiService;
 import com.pothole.detector.data.api.UnreadCountResponse;
 import com.pothole.detector.data.local.AuthPrefs;
 import com.pothole.detector.ui.auth.AuthActivity;
+import com.pothole.detector.ui.chatbot.ChatbotSessionStore;
 import dagger.hilt.android.AndroidEntryPoint;
 import java.util.Map;
 import javax.inject.Inject;
@@ -44,6 +45,7 @@ public class WorkerActivity extends AppCompatActivity {
 
     @Inject HeartbeatManager heartbeatManager;
     @Inject ApiService        apiService;
+    @Inject ChatbotSessionStore chatbotSessionStore;
 
     private AuthPrefs            prefs;
     private BottomNavigationView bottomNav;
@@ -59,7 +61,8 @@ public class WorkerActivity extends AppCompatActivity {
         // Guard: if not logged in as worker, redirect to auth
         prefs = new AuthPrefs(this);
         if (!prefs.isLoggedIn() || !prefs.isWorker()) {
-            prefs.clear();
+            chatbotSessionStore.clear();
+        prefs.clear();
             Intent intent = new Intent(this, AuthActivity.class);
             intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
             startActivity(intent);
@@ -82,10 +85,19 @@ public class WorkerActivity extends AppCompatActivity {
         notificationBadge.bringToFront();
         bell.setOnClickListener(v -> navController.navigate(R.id.nav_worker_notifications));
         navController.addOnDestinationChangedListener((controller, dest, args) -> {
-            boolean hideBell = dest.getId() == R.id.nav_worker_notifications;
+            boolean isChatbot = dest.getId() == R.id.nav_worker_chatbot;
+            boolean hideBell = isChatbot || dest.getId() == R.id.nav_worker_notifications;
+            bottomNav.setVisibility(isChatbot ? View.GONE : View.VISIBLE);
             bell.setVisibility(hideBell ? View.GONE : View.VISIBLE);
             if (hideBell) notificationBadge.setVisibility(View.GONE);
             else updateBadge(currentBadgeCount);
+            View hostView = findViewById(R.id.worker_nav_host);
+            if (hostView != null && hostView.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
+                android.view.ViewGroup.MarginLayoutParams lp =
+                        (android.view.ViewGroup.MarginLayoutParams) hostView.getLayoutParams();
+                lp.bottomMargin = isChatbot ? 0 : (int) (64 * getResources().getDisplayMetrics().density);
+                hostView.setLayoutParams(lp);
+            }
         });
         NotificationNavigator.open(navController, getIntent(), true);
         if (Build.VERSION.SDK_INT >= 33
@@ -193,6 +205,7 @@ public class WorkerActivity extends AppCompatActivity {
                 }
             });
         }
+        chatbotSessionStore.clear();
         prefs.clear();
         Intent intent = new Intent(this, AuthActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);

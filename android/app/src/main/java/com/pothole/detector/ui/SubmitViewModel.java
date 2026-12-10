@@ -7,9 +7,11 @@ import androidx.lifecycle.ViewModel;
 import com.pothole.detector.data.api.DuplicateCheckResponse;
 import com.pothole.detector.data.api.NetworkResult;
 import com.pothole.detector.data.api.ReportResponse;
+import com.pothole.detector.data.api.WastePredictResponse;
 import com.pothole.detector.data.detector.DetectionResult;
 import com.pothole.detector.data.repository.PotholeRepository;
 import dagger.hilt.android.lifecycle.HiltViewModel;
+import java.util.Map;
 import javax.inject.Inject;
 
 /**
@@ -38,6 +40,11 @@ public class SubmitViewModel extends ViewModel {
             new MutableLiveData<>();
     public final LiveData<NetworkResult<DuplicateCheckResponse>> duplicateState = _dupState;
 
+    // Waste prediction state
+    private final MutableLiveData<NetworkResult<WastePredictResponse>> _wastePredictState =
+            new MutableLiveData<>();
+    public final LiveData<NetworkResult<WastePredictResponse>> wastePredictState = _wastePredictState;
+
     private String lastLocalId;
 
     @Inject
@@ -56,11 +63,15 @@ public class SubmitViewModel extends ViewModel {
      * @param lng      Pre-captured GPS longitude
      */
     public void checkDuplicate(Uri imageUri, double lat, double lng) {
+        checkDuplicate(imageUri, lat, lng, "POTHOLE");
+    }
+
+    public void checkDuplicate(Uri imageUri, double lat, double lng, String complaintType) {
         // Always start a fresh check — a stale LOADING must not block future
         // duplicate checks (e.g. after navigation interruption / process death).
         _dupState.setValue(NetworkResult.loading());
 
-        repo.checkDuplicate(imageUri, lat, lng, new PotholeRepository.DuplicateCallback() {
+        repo.checkDuplicate(imageUri, lat, lng, complaintType, new PotholeRepository.DuplicateCallback() {
             @Override
             public void onResult(DuplicateCheckResponse result) {
                 _dupState.postValue(NetworkResult.success(result));
@@ -71,6 +82,75 @@ public class SubmitViewModel extends ViewModel {
                         message != null ? message : "Duplicate check failed", 0));
             }
         });
+    }
+
+    // ── Waste classification prediction ───────────────────────────────────────
+
+    public void predictWaste(Uri imageUri) {
+        if (imageUri == null) {
+            _wastePredictState.setValue(NetworkResult.error("No image selected", 0));
+            return;
+        }
+        if (_wastePredictState.getValue() != null
+                && _wastePredictState.getValue().status == NetworkResult.Status.LOADING) {
+            return;
+        }
+        _wastePredictState.setValue(NetworkResult.loading());
+        repo.predictWaste(imageUri, new PotholeRepository.WastePredictCallback() {
+            @Override
+            public void onSuccess(WastePredictResponse result) {
+                _wastePredictState.postValue(NetworkResult.success(result));
+            }
+
+            @Override
+            public void onError(String message, int httpCode) {
+                _wastePredictState.postValue(NetworkResult.error(message, httpCode));
+            }
+        });
+    }
+
+    public void submitWaste(
+            Uri imageUri,
+            String wasteCategory,
+            Float wasteConfidence,
+            Map<String, Float> probabilities,
+            boolean manualOverride,
+            String modelVersion,
+            float inferenceTimeMs,
+            double lat,
+            double lng,
+            boolean userConfirmedDuplicate) {
+
+        if (_state.getValue() != null
+                && _state.getValue().status == NetworkResult.Status.LOADING) {
+            return;
+        }
+        _state.setValue(NetworkResult.loading());
+
+        repo.submitWasteReport(
+                imageUri,
+                wasteCategory,
+                wasteConfidence,
+                probabilities,
+                manualOverride,
+                modelVersion,
+                inferenceTimeMs,
+                lat,
+                lng,
+                userConfirmedDuplicate,
+                new PotholeRepository.SubmitCallback() {
+                    @Override
+                    public void onSuccess(ReportResponse report, String localId) {
+                        lastLocalId = localId;
+                        _state.postValue(NetworkResult.success(report));
+                    }
+
+                    @Override
+                    public void onError(String message, int httpCode) {
+                        _state.postValue(NetworkResult.error(message, httpCode));
+                    }
+                }
+        );
     }
 
     // ── Submit ────────────────────────────────────────────────────────────────

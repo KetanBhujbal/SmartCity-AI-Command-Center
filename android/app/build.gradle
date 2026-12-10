@@ -33,7 +33,16 @@ android {
         def mapsApiKey = project.findProperty("MAPS_API_KEY") ?: ""
         manifestPlaceholders = [MAPS_API_KEY: mapsApiKey]
 
-        buildConfigField "String", "BASE_URL", '"http://10.0.2.2:8000/"'
+        def emulatorBaseUrl = (project.findProperty("EMULATOR_BASE_URL") ?: "http://10.0.2.2:8000/").toString()
+        def physicalBaseUrl = (project.findProperty("PHYSICAL_BASE_URL") ?: "http://192.168.1.30:8000/").toString()
+        def backendTarget   = (project.findProperty("BACKEND_TARGET") ?: "emulator").toString().toLowerCase()
+        def customBaseUrl   = project.findProperty("BACKEND_URL")?.toString()
+        def resolvedBaseUrl = customBaseUrl ? customBaseUrl : (backendTarget == "physical" ? physicalBaseUrl : emulatorBaseUrl)
+        if (!resolvedBaseUrl.endsWith("/")) resolvedBaseUrl += "/"
+
+        buildConfigField "String", "EMULATOR_BASE_URL", "\"${emulatorBaseUrl}\""
+        buildConfigField "String", "PHYSICAL_BASE_URL", "\"${physicalBaseUrl}\""
+        buildConfigField "String", "BASE_URL", "\"${resolvedBaseUrl}\""
     }
 
     buildTypes {

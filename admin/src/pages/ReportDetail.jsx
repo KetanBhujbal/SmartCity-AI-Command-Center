@@ -2,10 +2,17 @@ import React, { useEffect, useState, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   fetchReport, updateStatus, confirmDuplicate,
-  fetchNearbyWorkers, assignWorker, reassignWorker,
+  fetchNearbyWorkers, fetchWorkers, assignWorker, reassignWorker,
   approveCompletion, rejectCompletion,
   overrideAssessment,
 } from '../api'
+
+import {
+  WASTE_CATEGORIES,
+  WASTE_CATEGORY_COLORS,
+  wasteCategorySlug,
+  getAiPredictedWasteClass,
+} from '../wasteConstants'
 
 const STATUS_FLOW = ['pending', 'verified', 'assigned', 'in_progress', 'completed_by_worker', 'resolved']
 
@@ -26,7 +33,10 @@ function Toast({ msg, type, onClose }) {
 }
 
 // ── Assign Worker Panel ───────────────────────────────────────────────────────
-function AssignWorkerPanel({ reportId, reportStatus, assignmentId, afterImageUrl, completionNotes, onAssigned }) {
+function AssignWorkerPanel({ reportId, reportStatus, isWaste, assignment, onAssigned }) {
+  const assignmentId = assignment?.assignment_id
+  const afterImageUrl = assignment?.after_image_url
+  const completionNotes = assignment?.completion_notes
   const [workers, setWorkers]   = useState([])
   const [loading, setLoading]   = useState(false)
   const [assigning, setAssigning] = useState(null)
@@ -92,7 +102,7 @@ function AssignWorkerPanel({ reportId, reportStatus, assignmentId, afterImageUrl
           ) : (
             <>
               <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 0 }}>
-                Workers sorted by distance from pothole location. Available workers shown first.
+                Workers sorted by distance from {isWaste ? 'waste complaint' : 'pothole'} location. Available workers shown first.
               </p>
               {workers.length === 0 ? (
                 <div style={{ color: 'var(--muted)', fontSize: 13 }}>No workers found.</div>
@@ -150,13 +160,13 @@ function AssignWorkerPanel({ reportId, reportStatus, assignmentId, afterImageUrl
       {reportStatus === 'completed_by_worker' && (
         <div style={{ marginTop: 8 }}>
           <p style={{ fontSize: 13, color: '#0ea5e9', fontWeight: 600, marginTop: 0 }}>
-            🔍 Worker has marked this as completed. Please verify the repair.
+            🔍 Worker has marked this as completed. Please verify the {isWaste ? 'cleanup' : 'repair'}.
           </p>
 
           {/* Before / After image comparison */}
           {afterImageUrl && (
             <div style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 6, fontWeight: 600 }}>📸 After-Repair Photo (uploaded by worker)</div>
+              <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 6, fontWeight: 600 }}>📸 After-{isWaste ? 'Cleanup' : 'Repair'} Photo (uploaded by worker)</div>
               <img
                 src={afterImageUrl}
                 alt="After repair"
@@ -180,7 +190,7 @@ function AssignWorkerPanel({ reportId, reportStatus, assignmentId, afterImageUrl
             <button
               onClick={() => handleApprove(assignmentId)}
               style={{ padding: '9px 20px', borderRadius: 8, border: 'none', background: 'var(--low)', color: '#fff', fontWeight: 600, cursor: 'pointer' }}>
-              ✅ Approve Repair → Resolved
+              ✅ Approve {isWaste ? 'Cleanup' : 'Repair'} → Resolved
             </button>
             <button
               onClick={() => setShowRejectInput('reject')}
@@ -192,7 +202,7 @@ function AssignWorkerPanel({ reportId, reportStatus, assignmentId, afterImageUrl
             <div style={{ marginTop: 12 }}>
               <textarea
                 rows={2}
-                placeholder="Reason for rejection (e.g. Pothole still visible…)"
+                placeholder={isWaste ? 'Reason for rejection (e.g. Waste not cleared…)' : 'Reason for rejection (e.g. Pothole still visible…)'}
                 value={rejectReason}
                 onChange={e => setRejectReason(e.target.value)}
                 style={{ width: '100%', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, padding: 10, color: 'var(--text)', boxSizing: 'border-box' }}
@@ -459,11 +469,168 @@ function DualAssessmentPanel({ r, onOverrideSuccess }) {
   )
 }
 
+// ── Waste Classification Panel (read-only audit view) ─────────────────────────
+function WasteClassificationPanel({ r }) {
+  const probs = r.waste_probabilities && typeof r.waste_probabilities === 'object'
+    ? r.waste_probabilities
+    : null
+  const aiPrediction = getAiPredictedWasteClass(probs)
+  const confValue = r.waste_confidence != null ? r.waste_confidence : r.confidence
+  const confPct = confValue != null ? (confValue * 100).toFixed(1) : '—'
+  const isManual = Boolean(r.waste_manual_override)
+  const confirmedCategory = r.waste_category || 'Unclassified'
+  const aiDiffers = Boolean(aiPrediction && confirmedCategory && aiPrediction.category !== confirmedCategory)
+  const isLowConf = confValue != null && confValue < 0.60
+
+  return (
+    <div className="card" style={{ marginBottom: 16 }}>
+      <div className="card-title" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <span>🗑 Waste Classification</span>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <span className="badge badge-type-waste">WASTE</span>
+          {isManual ? (
+            <span className="badge badge-manual">Manual Override / User Confirmed</span>
+          ) : (
+            <span className="badge badge-low">AI Accepted</span>
+          )}
+        </div>
+      </div>
+
+      {/* Distinct comparison: User-Confirmed Category vs AI Prediction */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 16 }}>
+        <div style={{
+          padding: 12,
+          borderRadius: 10,
+          background: 'var(--surface2)',
+          border: '1px solid var(--border)',
+        }}>
+          <div style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+            User-Confirmed Category
+          </div>
+          <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span className={`badge badge-waste-${wasteCategorySlug(confirmedCategory)}`} style={{ fontSize: 13, padding: '4px 10px' }}>
+              {confirmedCategory}
+            </span>
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
+            {isManual
+              ? (aiDiffers
+                  ? `Reporter overrode AI prediction (${aiPrediction.category}) — preserved read-only.`
+                  : 'Reporter manually confirmed this category.')
+              : 'Citizen confirmed the AI prediction.'}
+          </div>
+        </div>
+
+        <div style={{
+          padding: 12,
+          borderRadius: 10,
+          background: 'var(--surface2)',
+          border: '1px solid var(--border)',
+        }}>
+          <div style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+            AI Model Prediction
+          </div>
+          <div style={{ marginTop: 8, display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: 16, color: 'var(--text)' }}>
+              {aiPrediction ? aiPrediction.category : confirmedCategory}
+            </strong>
+            <span style={{ fontSize: 14, fontWeight: 700, color: isLowConf ? 'var(--medium)' : 'var(--accent-text)' }}>
+              {confPct}% confidence
+            </span>
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
+            {isLowConf
+              ? 'Below 60% confidence threshold — manual confirmation required.'
+              : 'Above 60% confidence threshold.'}
+          </div>
+        </div>
+      </div>
+
+      {/* Class probability breakdown */}
+      {probs ? (
+        <div>
+          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', marginBottom: 10 }}>
+            Class Probability Breakdown
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {WASTE_CATEGORIES.map(cat => {
+              const raw = Number(probs[cat] ?? 0)
+              const pct = Number.isFinite(raw) ? Math.max(0, Math.min(100, raw * 100)) : 0
+              const isConfirmedCat = cat === confirmedCategory
+              const isAiCat = aiPrediction?.category === cat
+              const barColor = WASTE_CATEGORY_COLORS[cat] || 'var(--primary)'
+              return (
+                <div key={cat}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13, marginBottom: 4, gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <strong style={{ color: 'var(--text)' }}>{cat}</strong>
+                      {isAiCat && (
+                        <span className="badge badge-verified" style={{ fontSize: 10 }}>AI Top</span>
+                      )}
+                      {isConfirmedCat && (
+                        <span className="badge badge-low" style={{ fontSize: 10 }}>User Confirmed</span>
+                      )}
+                    </div>
+                    <span style={{ fontFamily: 'monospace', fontSize: 12, fontWeight: 700, color: 'var(--text)' }}>
+                      {pct.toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="prob-bar-track">
+                    <div className="prob-bar-fill" style={{ width: `${pct.toFixed(1)}%`, background: barColor }} />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      ) : (
+        <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+          Detailed per-class probabilities are not stored for this report.
+        </div>
+      )}
+    </div>
+  )
+}
+
+function resolveAssignedWorkerLabel(r, workers = []) {
+  if (r.assignment?.worker_name) {
+    return `${r.assignment.worker_name}${r.assignment.worker_id ? ` (${r.assignment.worker_id})` : ''}`
+  }
+  if (r.assigned_worker_name) {
+    return r.assigned_worker_name
+  }
+  if (r.status !== 'resolved') {
+    return 'Unassigned'
+  }
+
+  const history = Array.isArray(r.status_history) ? [...r.status_history].reverse() : []
+  for (const h of history) {
+    const reason = h?.reason || ''
+    const pkMatch = reason.match(/worker_id=([0-9a-fA-F-]{36})\)/)
+    if (pkMatch) {
+      const w = workers.find(item => item.id === pkMatch[1])
+      if (w?.full_name) {
+        return `${w.full_name}${w.worker_id ? ` (${w.worker_id})` : ''}`
+      }
+    }
+    const codeMatch = reason.match(/Assigned to worker\s+([^\s)]+)/i)
+    if (codeMatch) {
+      const code = codeMatch[1]
+      const w = workers.find(item => item.worker_id === code || item.id === code)
+      if (w?.full_name) {
+        return `${w.full_name}${w.worker_id ? ` (${w.worker_id})` : ''}`
+      }
+    }
+  }
+  return 'Completed (see history)'
+}
+
 // ── Main component ─────────────────────────────────────────────────────────────
 export default function ReportDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [report, setReport]   = useState(null)
+  const [workers, setWorkers] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError]     = useState('')
   const [newStatus, setNewStatus] = useState('')
@@ -472,11 +639,20 @@ export default function ReportDetail() {
   const [dupUpdating, setDupUpdating] = useState(false)
   const [toast, setToast]     = useState(null)
 
-  const loadReport = useCallback(() => {
-    fetchReport(id)
-      .then(r => { setReport(r); setNewStatus(r.status) })
-      .catch(e => setError(e.message))
-      .finally(() => setLoading(false))
+  const loadReport = useCallback(async () => {
+    try {
+      const r = await fetchReport(id)
+      if (r.status === 'resolved' && !r.assignment?.worker_name && !r.assigned_worker_name) {
+        const wList = await fetchWorkers().catch(() => [])
+        setWorkers(Array.isArray(wList) ? wList : [])
+      }
+      setReport(r)
+      setNewStatus(r.status)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setLoading(false)
+    }
   }, [id])
 
   useEffect(() => { loadReport() }, [loadReport])
@@ -515,17 +691,27 @@ export default function ReportDetail() {
   if (!report) return null
 
   const r = report
+  const isWaste   = r.complaint_type === 'WASTE'
   const dupStatus = r.duplicate_status || 'NONE'
   const dupColor  = DUP_COLORS[dupStatus] || DUP_COLORS.NONE
   const hasDup    = dupStatus !== 'NONE'
+  const assignedWorkerLabel = resolveAssignedWorkerLabel(r, workers)
 
   return (
     <div>
       {toast && <Toast msg={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
 
-      {/* Back + ID */}
-      <div style={{ marginBottom: 20, display: 'flex', gap: 10, alignItems: 'center' }}>
+      {/* Back + ID + Type badge */}
+      <div style={{ marginBottom: 20, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         <button className="btn btn-ghost" onClick={() => navigate(-1)}>← Back</button>
+        <span className={`badge ${isWaste ? 'badge-type-waste' : 'badge-type-pothole'}`}>
+          {isWaste ? 'WASTE' : 'POTHOLE'}
+        </span>
+        {isWaste && r.waste_category && (
+          <span className={`badge badge-waste-${wasteCategorySlug(r.waste_category)}`}>
+            {r.waste_category}
+          </span>
+        )}
         <span style={{ fontFamily: 'monospace', fontSize: 13, color: 'var(--muted)' }}>{r.id}</span>
       </div>
 
@@ -543,7 +729,7 @@ export default function ReportDetail() {
               {dupStatus === 'CONFIRMED' ? '🔴' : dupStatus === 'REJECTED' ? '✅' : '⚠️'}
             </span>
             <strong style={{ color: dupColor.text, fontSize: 15 }}>
-              {dupStatus === 'POSSIBLE'  && 'Possible Duplicate Pothole'}
+              {dupStatus === 'POSSIBLE'  && (isWaste ? 'Possible Duplicate Waste Complaint' : 'Possible Duplicate Pothole')}
               {dupStatus === 'CONFIRMED' && 'Confirmed Duplicate'}
               {dupStatus === 'REJECTED'  && 'Marked as Valid Report'}
             </strong>
@@ -610,7 +796,7 @@ export default function ReportDetail() {
           {/* Image */}
           <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
             {r.image_url
-              ? <img className="detail-image" src={r.image_url} alt="pothole"
+              ? <img className="detail-image" src={r.image_url} alt={isWaste ? 'waste complaint' : 'pothole'}
                   style={{ width: '100%', maxHeight: 300, objectFit: 'cover', display: 'block' }}
                   onError={e => { e.target.style.display = 'none' }} />
               : <div style={{ height: 200, display: 'flex', alignItems: 'center',
@@ -647,14 +833,13 @@ export default function ReportDetail() {
           <AssignWorkerPanel
             reportId={r.id}
             reportStatus={r.status}
-            assignmentId={r.assignment?.assignment_id}
-            afterImageUrl={r.assignment?.after_image_url}
-            completionNotes={r.assignment?.completion_notes}
+            isWaste={isWaste}
+            assignment={r.assignment}
             onAssigned={() => { setLoading(true); loadReport(); setToast({ msg: 'Assignment updated!', type: 'success' }) }}
           />
 
-          {/* Before / After comparison (standalone card when not in panel) */}
-          {r.status === 'completed_by_worker' && r.assignment?.after_image_url && (
+          {/* Before / After comparison (shown whenever worker uploaded an after-photo) */}
+          {r.assignment?.after_image_url && (
             <div className="card" style={{ marginTop: 16, padding: 0, overflow: 'hidden' }}>
               <div style={{ padding: '12px 16px 8px', fontWeight: 600, fontSize: 13 }}>🔄 Before vs After</div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
@@ -720,26 +905,64 @@ export default function ReportDetail() {
             )}
           </div>
 
+          {/* Waste Classification Panel (WASTE complaints only) */}
+          {isWaste && <WasteClassificationPanel r={r} />}
+
           {/* Report Details card */}
           <div className="card">
-            <div className="card-title">📄 Report Details</div>
+            <div className="card-title">{isWaste ? '📄 Waste Complaint Details' : '📄 Report Details'}</div>
 
             <div className="detail-row">
-              <span className="detail-key">Pothole ID</span>
+              <span className="detail-key">{isWaste ? 'Complaint ID' : 'Pothole ID'}</span>
               <span className="detail-val" style={{ fontFamily: 'monospace', fontSize: 12 }}>{r.id}</span>
             </div>
             <div className="detail-row">
-              <span className="detail-key">Severity</span>
-              <span className="detail-val"><Badge cls={r.severity} text={r.severity} /></span>
+              <span className="detail-key">Complaint Type</span>
+              <span className="detail-val">
+                <span className={`badge ${isWaste ? 'badge-type-waste' : 'badge-type-pothole'}`}>
+                  {isWaste ? 'WASTE' : 'POTHOLE'}
+                </span>
+              </span>
             </div>
-            <div className="detail-row">
-              <span className="detail-key">Priority</span>
-              <span className="detail-val"><Badge cls={r.priority} text={r.priority} /></span>
-            </div>
-            <div className="detail-row">
-              <span className="detail-key">Confidence</span>
-              <span className="detail-val">{(r.confidence * 100).toFixed(1)}%</span>
-            </div>
+            {isWaste ? (
+              <>
+                <div className="detail-row">
+                  <span className="detail-key">Waste Category</span>
+                  <span className="detail-val">
+                    <span className={`badge badge-waste-${wasteCategorySlug(r.waste_category)}`}>
+                      {r.waste_category || 'Unclassified'}
+                    </span>
+                  </span>
+                </div>
+                <div className="detail-row">
+                  <span className="detail-key">Manual Override</span>
+                  <span className="detail-val">
+                    {r.waste_manual_override ? 'Yes (User confirmed / corrected)' : 'No (AI accepted)'}
+                  </span>
+                </div>
+                <div className="detail-row">
+                  <span className="detail-key">Classification Confidence</span>
+                  <span className="detail-val">
+                    {(((r.waste_confidence ?? r.confidence) || 0) * 100).toFixed(1)}%
+                  </span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="detail-row">
+                  <span className="detail-key">Severity</span>
+                  <span className="detail-val"><Badge cls={r.severity} text={r.severity} /></span>
+                </div>
+                <div className="detail-row">
+                  <span className="detail-key">Priority</span>
+                  <span className="detail-val"><Badge cls={r.priority} text={r.priority} /></span>
+                </div>
+                <div className="detail-row">
+                  <span className="detail-key">Confidence</span>
+                  <span className="detail-val">{(r.confidence * 100).toFixed(1)}%</span>
+                </div>
+              </>
+            )}
             <div className="detail-row">
               <span className="detail-key">Status</span>
               <span className="detail-val">
@@ -747,19 +970,31 @@ export default function ReportDetail() {
               </span>
             </div>
             <div className="detail-row">
+              <span className="detail-key">Assigned Worker</span>
+              <span className="detail-val">{assignedWorkerLabel}</span>
+            </div>
+            {r.assignment?.completion_notes && (
+              <div className="detail-row">
+                <span className="detail-key">Worker Notes</span>
+                <span className="detail-val">{r.assignment.completion_notes}</span>
+              </div>
+            )}
+            <div className="detail-row">
               <span className="detail-key">Dup. Status</span>
               <span className="detail-val" style={{ color: dupColor.text, fontWeight: dupStatus !== 'NONE' ? 600 : 400 }}>
                 {dupStatus}
               </span>
             </div>
+            {!isWaste && (
+              <div className="detail-row">
+                <span className="detail-key">Detected At</span>
+                <span className="detail-val" style={{ fontSize: 12 }}>
+                  {new Date(r.detected_at).toLocaleString()}
+                </span>
+              </div>
+            )}
             <div className="detail-row">
-              <span className="detail-key">Detected At</span>
-              <span className="detail-val" style={{ fontSize: 12 }}>
-                {new Date(r.detected_at).toLocaleString()}
-              </span>
-            </div>
-            <div className="detail-row">
-              <span className="detail-key">Created At</span>
+              <span className="detail-key">{isWaste ? 'Submitted At' : 'Created At'}</span>
               <span className="detail-val" style={{ fontSize: 12 }}>
                 {new Date(r.created_at).toLocaleString()}
               </span>
@@ -794,14 +1029,18 @@ export default function ReportDetail() {
               </>
             )}
 
-            <div className="detail-row">
-              <span className="detail-key">Pothole Area</span>
-              <span className="detail-val">{(r.pothole_area_ratio * 100).toFixed(2)}% of frame</span>
-            </div>
-            <div className="detail-row">
-              <span className="detail-key">Image Size</span>
-              <span className="detail-val">{r.image_width} × {r.image_height} px</span>
-            </div>
+            {!isWaste && (
+              <>
+                <div className="detail-row">
+                  <span className="detail-key">Pothole Area</span>
+                  <span className="detail-val">{(r.pothole_area_ratio * 100).toFixed(2)}% of frame</span>
+                </div>
+                <div className="detail-row">
+                  <span className="detail-key">Image Size</span>
+                  <span className="detail-val">{r.image_width} × {r.image_height} px</span>
+                </div>
+              </>
+            )}
 
             {r.notes && (
               <div className="detail-row">
@@ -831,14 +1070,16 @@ export default function ReportDetail() {
             )}
           </div>
 
-          {/* Two-view assessment panel */}
-          <DualAssessmentPanel
-            r={r}
-            onOverrideSuccess={() => {
-              setToast({ msg: '✓ Assessment override saved', type: 'success' })
-              loadReport()
-            }}
-          />
+          {/* Two-view assessment panel (pothole complaints only) */}
+          {!isWaste && (
+            <DualAssessmentPanel
+              r={r}
+              onOverrideSuccess={() => {
+                setToast({ msg: '✓ Assessment override saved', type: 'success' })
+                loadReport()
+              }}
+            />
+          )}
 
         </div>
       </div>

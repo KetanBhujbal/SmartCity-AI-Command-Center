@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { login } from '../api'
 import { ThemeSwitch } from '../theme'
@@ -10,6 +10,10 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError]       = useState('')
   const [loading, setLoading]   = useState(false)
+
+  useEffect(() => {
+    document.title = 'SmartCity AI Command Center'
+  }, [])
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -28,16 +32,16 @@ export default function Login() {
     <div className="login-page">
       <div className="login-hero">
         <div>
-          <div className="brand-mark" style={{ marginBottom: 24 }}>RD</div>
-          <h2>Municipal road maintenance console</h2>
-          <p>Review citizen reports, assign field crews, and verify repairs from one operations desk.</p>
+          <div className="brand-mark" style={{ marginBottom: 24 }}>SC</div>
+          <h2>SmartCity AI Command Center</h2>
+          <p>Review citizen reports, assign field crews, and verify resolutions from one AI operations console.</p>
           <ul>
-            <li>Live map of severity-coded potholes</li>
+            <li>Live map of AI-analyzed pothole and waste reports</li>
             <li>Image similarity + GPS duplicate review</li>
             <li>Status pipeline from pending to resolved</li>
           </ul>
         </div>
-        <p style={{ fontSize: 12, color: '#94A3B8' }}>Pothole Detection System · municipal operations</p>
+        <p style={{ fontSize: 12, color: '#94A3B8' }}>SmartCity AI Command Center · municipal operations</p>
       </div>
 
       <div className="login-box-wrap">

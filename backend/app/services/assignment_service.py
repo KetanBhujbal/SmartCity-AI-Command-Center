@@ -168,6 +168,8 @@ def assign_worker(
                 severity=report_for_notif.severity.value,
                 priority=report_for_notif.priority.value,
                 address=report_for_notif.address,
+                complaint_type=getattr(report_for_notif, "complaint_type", "POTHOLE"),
+                waste_category=getattr(report_for_notif, "waste_category", None),
             )
             # Notify the complaint owner
             ns.notify_user_worker_assigned(
@@ -176,6 +178,8 @@ def assign_worker(
                 complaint_id=report_id,
                 assignment_id=assignment.id,
                 worker_name=worker.full_name,
+                complaint_type=getattr(report_for_notif, "complaint_type", "POTHOLE"),
+                waste_category=getattr(report_for_notif, "waste_category", None),
             )
     except Exception as exc:
         log.warning("Notification dispatch failed in assign_worker: %s", exc)
@@ -313,6 +317,8 @@ async def complete_work(
                 user_id=report_for_notif.user_id,
                 complaint_id=assignment.complaint_id,
                 assignment_id=assignment_id,
+                complaint_type=getattr(report_for_notif, "complaint_type", "POTHOLE"),
+                waste_category=getattr(report_for_notif, "waste_category", None),
             )
         # Notify admin to verify
         admin_id = _get_admin_id(db)
@@ -374,6 +380,8 @@ def approve_completion(
                 user_id=report_for_notif.user_id,
                 complaint_id=assignment.complaint_id,
                 assignment_id=assignment_id,
+                complaint_type=getattr(report_for_notif, "complaint_type", "POTHOLE"),
+                waste_category=getattr(report_for_notif, "waste_category", None),
             )
         ns.notify_worker_admin_verified(
             db,
@@ -475,6 +483,9 @@ def get_my_assignments(db: Session, worker_pk: uuid.UUID) -> list:
             # Report info
             "report": {
                 "id": str(report.id),
+                "complaint_type": getattr(report, "complaint_type", "POTHOLE") or "POTHOLE",
+                "waste_category": getattr(report, "waste_category", None),
+                "waste_confidence": getattr(report, "waste_confidence", None),
                 "image_url": report.image_url,
                 "severity": report.severity.value,
                 "priority": report.priority.value,
@@ -491,7 +502,15 @@ def get_my_assignments(db: Session, worker_pk: uuid.UUID) -> list:
 
 
 def _worker_measurement_text(report) -> str:
-    """Plain-language size, depth, and the factors behind severity and priority."""
+    """Plain-language size, depth, and severity summary (or waste category details)."""
+    if (getattr(report, "complaint_type", "POTHOLE") or "POTHOLE").upper() == "WASTE":
+        lines = [f"Waste Category: {report.waste_category or 'Unknown'}"]
+        if report.waste_confidence is not None:
+            lines.append(f"AI Confidence: {report.waste_confidence * 100:.1f}%")
+        if getattr(report, "waste_manual_override", False):
+            lines.append("Category confirmed/adjusted manually by reporter.")
+        return "\n".join(lines)
+
     lines = []
     if report.length_cm and report.width_cm:
         lines.append(
@@ -548,6 +567,10 @@ def get_assignment_detail(db: Session, assignment_id: uuid.UUID, worker_pk: uuid
         "rejection_reason": assignment.rejection_reason,
         "report": {
             "id": str(report.id),
+            "complaint_type": getattr(report, "complaint_type", "POTHOLE") or "POTHOLE",
+            "waste_category": getattr(report, "waste_category", None),
+            "waste_confidence": getattr(report, "waste_confidence", None),
+            "waste_manual_override": bool(getattr(report, "waste_manual_override", False)),
             "image_url": report.image_url,
             "top_view_image_url": report.top_view_image_path,
             "side_view_image_url": report.side_view_image_path,

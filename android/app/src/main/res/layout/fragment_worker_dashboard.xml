@@ -24,6 +24,16 @@
             android:layout_marginBottom="16dp">
 
             <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.1"
+                android:text="@string/worker_dashboard_badge"
+                android:textColor="@color/accent_text"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:layout_marginBottom="4dp" />
+
+            <TextView
                 android:id="@+id/tvGreeting"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -191,6 +201,19 @@
             android:textAllCaps="false"
             android:textColor="@color/on_primary"
             android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <!-- SmartCity AI Assistant button -->
+        <Button
+            android:id="@+id/btnWorkerChatbot"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_marginTop="12dp"
+            android:backgroundTint="@color/chip_bg"
+            android:text="💬  SmartCity AI Assistant"
+            android:textAllCaps="false"
+            android:textColor="@color/accent_text"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
     </LinearLayout>

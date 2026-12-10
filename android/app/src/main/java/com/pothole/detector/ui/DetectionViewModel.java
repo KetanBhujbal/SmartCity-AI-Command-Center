@@ -5,6 +5,7 @@ import android.net.Uri;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
+import com.pothole.detector.data.api.WastePredictResponse;
 import com.pothole.detector.data.detector.DetectionResult;
 import com.pothole.detector.data.detector.TFLiteDetector;
 import dagger.hilt.android.lifecycle.HiltViewModel;
@@ -21,11 +22,15 @@ public class DetectionViewModel extends ViewModel {
     private final MutableLiveData<DetectionResult> _result = new MutableLiveData<>();
     private final MutableLiveData<Boolean> _loading = new MutableLiveData<>(false);
     private final MutableLiveData<Uri> _capturedUri = new MutableLiveData<>();
+    private final MutableLiveData<String> _complaintType = new MutableLiveData<>("POTHOLE");
+    private final MutableLiveData<WastePredictResponse> _wasteResult = new MutableLiveData<>();
 
     public final LiveData<DetectionResult> result = _result;
     public final LiveData<DetectionResult> detectionResult = _result;  // alias
     public final LiveData<Boolean> loading = _loading;
     public final LiveData<Uri> capturedUri = _capturedUri;
+    public final LiveData<String> complaintType = _complaintType;
+    public final LiveData<WastePredictResponse> wasteResult = _wasteResult;
 
     // Location captured just before image analysis
     private double capturedLat = 0.0;
@@ -39,11 +44,32 @@ public class DetectionViewModel extends ViewModel {
     /** Safe to call from any thread — CameraX calls onImageSaved on a bg thread. */
     public void setCapturedUri(Uri uri) {
         _result.setValue(null);
+        _wasteResult.setValue(null);
+        _complaintType.setValue("POTHOLE");
         _capturedUri.setValue(uri);
+    }
+
+    public void setComplaintType(String type) {
+        _complaintType.setValue(type);
+    }
+
+    public String getComplaintType() {
+        String val = _complaintType.getValue();
+        return val != null ? val : "POTHOLE";
+    }
+
+    public void setWasteResult(WastePredictResponse response) {
+        _wasteResult.setValue(response);
+    }
+
+    public WastePredictResponse getWasteResultValue() {
+        return _wasteResult.getValue();
     }
 
     public void clearSession() {
         _result.setValue(null);
+        _wasteResult.setValue(null);
+        _complaintType.setValue("POTHOLE");
         _capturedUri.setValue(null);
         capturedLat = 0.0;
         capturedLng = 0.0;

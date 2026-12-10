@@ -8,10 +8,12 @@ import android.location.Geocoder;
 import android.net.Uri;
 import android.util.Log;
 import androidx.annotation.NonNull;
+import com.google.gson.Gson;
 import com.pothole.detector.data.api.ApiService;
 import com.pothole.detector.data.api.DualAnalysisResponse;
 import com.pothole.detector.data.api.DuplicateCheckResponse;
 import com.pothole.detector.data.api.ReportResponse;
+import com.pothole.detector.data.api.WastePredictResponse;
 import com.pothole.detector.data.detector.BoundingBox;
 import com.pothole.detector.data.detector.DetectionResult;
 import com.pothole.detector.data.local.AuthPrefs;
@@ -29,11 +31,15 @@ import javax.inject.Singleton;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -72,6 +78,11 @@ public class PotholeRepository {
         void onError(String message);
     }
 
+    public interface WastePredictCallback {
+        void onSuccess(WastePredictResponse result);
+        void onError(String message, int httpCode);
+    }
+
     @Inject
     public PotholeRepository(
             ApiService apiService,
@@ -97,6 +108,11 @@ public class PotholeRepository {
      */
     public void checkDuplicate(Uri imageUri, double lat, double lng,
                                DuplicateCallback callback) {
+        checkDuplicate(imageUri, lat, lng, "POTHOLE", callback);
+    }
+
+    public void checkDuplicate(Uri imageUri, double lat, double lng,
+                               String complaintType, DuplicateCallback callback) {
         executor.execute(() -> {
             try {
                 byte[] jpegBytes = compressImage(imageUri);
@@ -110,10 +126,12 @@ public class PotholeRepository {
                 MultipartBody.Part imagePart = MultipartBody.Part
                         .createFormData("image", "check.jpg", imgBody);
 
-                Response<DuplicateCheckResponse> resp = apiService.checkDuplicate(
+                String typeVal = complaintType != null ? complaintType : "POTHOLE";
+                Response<DuplicateCheckResponse> resp = apiService.checkDuplicateWithType(
                         imagePart,
                         toBody(lat),
-                        toBody(lng)
+                        toBody(lng),
+                        toBody(typeVal)
                 ).execute();
 
                 if (resp.isSuccessful() && resp.body() != null) {
@@ -257,6 +275,151 @@ public class PotholeRepository {
     @Deprecated
     public void submitReport(Uri imageUri, DetectionResult result, SubmitCallback callback) {
         submitReport(imageUri, result, 0.0, 0.0, false, callback);
+    }
+
+    // ── Waste classification (inference only — NO complaint created) ──────────
+
+    public void predictWaste(Uri imageUri, WastePredictCallback callback) {
+        executor.execute(() -> {
+            try {
+                byte[] jpegBytes = compressImage(imageUri);
+                if (jpegBytes == null) {
+                    callback.onError("Could not read or decode the selected image. Please choose another image.", 0);
+                    return;
+                }
+
+                RequestBody imgBody = RequestBody.create(
+                        MediaType.parse("image/jpeg"), jpegBytes);
+                MultipartBody.Part imagePart = MultipartBody.Part
+                        .createFormData("image", "waste.jpg", imgBody);
+
+                Response<WastePredictResponse> resp = apiService.predictWaste(imagePart).execute();
+                if (resp.isSuccessful() && resp.body() != null) {
+                    WastePredictResponse body = resp.body();
+                    if (body.predictedClass == null || body.predictedClass.trim().isEmpty()) {
+                        callback.onError("Prediction response was empty. Please retry or select a category manually.", resp.code());
+                        return;
+                    }
+                    callback.onSuccess(body);
+                } else {
+                    String err = parseErrorBody(resp);
+                    callback.onError(friendlyHttpError(resp.code(), err, "Waste prediction failed"), resp.code());
+                }
+            } catch (IOException e) {
+                Log.e(TAG, "predictWaste network error", e);
+                callback.onError(friendlyNetworkError(e), 0);
+            } catch (Exception e) {
+                Log.e(TAG, "predictWaste unexpected error", e);
+                callback.onError("Unexpected error during waste analysis: " + e.getMessage(), 0);
+            }
+        });
+    }
+
+    // ── Submit waste complaint ────────────────────────────────────────────────
+
+    public void submitWasteReport(
+            Uri imageUri,
+            String wasteCategory,
+            Float wasteConfidence,
+            Map<String, Float> probabilities,
+            boolean manualOverride,
+            String modelVersion,
+            float inferenceTimeMs,
+            double lat,
+            double lng,
+            boolean userConfirmedDuplicate,
+            SubmitCallback callback) {
+
+        executor.execute(() -> {
+            try {
+                byte[] jpegBytes = compressImage(imageUri);
+                if (jpegBytes == null) {
+                    callback.onError("Failed to read selected image.", 0);
+                    return;
+                }
+
+                String address = reverseGeocode(lat, lng);
+
+                RequestBody imgBody = RequestBody.create(
+                        MediaType.parse("image/jpeg"), jpegBytes);
+                MultipartBody.Part imagePart = MultipartBody.Part
+                        .createFormData("image", "waste.jpg", imgBody);
+
+                AuthPrefs authPrefs = new AuthPrefs(ctx);
+                String bearerToken = authPrefs.isLoggedIn()
+                        ? "Bearer " + authPrefs.getToken()
+                        : null;
+
+                String probsJson = (probabilities != null && !probabilities.isEmpty())
+                        ? new Gson().toJson(probabilities)
+                        : null;
+
+                Response<ReportResponse> response = apiService.submitWasteReport(
+                        bearerToken,
+                        imagePart,
+                        toBody(lat),
+                        toBody(lng),
+                        toBody(address != null ? address : ""),
+                        toBody("WASTE"),
+                        toBody(wasteCategory),
+                        optionalBody(wasteConfidence),
+                        optionalBody(probsJson),
+                        toBody(manualOverride),
+                        optionalBody(modelVersion != null ? modelVersion : "waste_mobilenetv2_h5"),
+                        optionalBody(inferenceTimeMs >= 0 ? inferenceTimeMs : null),
+                        toBody(userConfirmedDuplicate)
+                ).execute();
+
+                if (response.isSuccessful() && response.body() != null) {
+                    ReportResponse report = response.body();
+                    String localId = UUID.randomUUID().toString();
+                    float confVal = wasteConfidence != null ? wasteConfidence : 0f;
+                    DetectionEntity entity = buildEntity(
+                            localId, report, imageUri, lat, lng, address,
+                            confVal, 0f, 0f, 0f, 0f, 224, 224, (long) inferenceTimeMs);
+                    entity.complaintType = "WASTE";
+                    entity.wasteCategory = wasteCategory;
+                    entity.wasteConfidence = wasteConfidence;
+                    entity.isManualWasteSelection = manualOverride;
+                    entity.serverStatus = report.status != null ? report.status : "pending";
+                    dao.insert(entity);
+
+                    callback.onSuccess(report, localId);
+                } else {
+                    String msg = parseErrorBody(response);
+                    callback.onError(friendlyHttpError(response.code(), msg, "Submission failed"), response.code());
+                }
+            } catch (IOException e) {
+                Log.e(TAG, "submitWasteReport network error", e);
+                callback.onError(friendlyNetworkError(e), 0);
+            } catch (Exception e) {
+                Log.e(TAG, "submitWasteReport unexpected error", e);
+                callback.onError("Unexpected error: " + e.getMessage(), 0);
+            }
+        });
+    }
+
+    private String friendlyNetworkError(IOException e) {
+        if (e instanceof SocketTimeoutException
+                || (e.getMessage() != null && e.getMessage().toLowerCase(Locale.US).contains("timeout"))) {
+            return "Request timed out. The server may be busy—please check connection and retry.";
+        }
+        if (e instanceof ConnectException || e instanceof UnknownHostException
+                || (e.getMessage() != null && e.getMessage().contains("Unable to resolve host"))) {
+            return "Backend server unreachable. Verify the server is running and check the URL in Settings.";
+        }
+        return "Network error: " + (e.getMessage() != null ? e.getMessage() : "connection failed");
+    }
+
+    private String friendlyHttpError(int code, String serverMsg, String fallback) {
+        if (code == 415 || code == 422) {
+            return serverMsg != null && !serverMsg.isEmpty() ? serverMsg : "Invalid image or complaint data (" + code + ").";
+        }
+        if (code == 503) {
+            return "Waste classification service is temporarily unavailable (503). You can retry or select a category manually.";
+        }
+        if (serverMsg != null && !serverMsg.isEmpty()) return serverMsg;
+        return fallback + " (HTTP " + code + ")";
     }
 
     // ── Dual-view analysis callback interface ─────────────────────────────────
@@ -589,6 +752,10 @@ public class PotholeRepository {
         e.inferenceTimeMs = (int) inferMs;
         e.serverId        = r.id;
         e.serverImageUrl  = r.imageUrl;
+        e.serverStatus    = r.status;
+        e.complaintType   = r.complaintType != null ? r.complaintType : "POTHOLE";
+        e.wasteCategory   = r.wasteCategory;
+        e.wasteConfidence = r.wasteConfidence;
         e.submittedToServer = true;
         e.timestamp       = System.currentTimeMillis();
         return e;

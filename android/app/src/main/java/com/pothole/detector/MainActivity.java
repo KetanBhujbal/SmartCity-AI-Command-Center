@@ -22,6 +22,7 @@ import com.pothole.detector.data.local.AuthPrefs;
 import com.pothole.detector.databinding.ActivityMainBinding;
 import com.pothole.detector.network.NotificationWebSocketClient;
 import com.pothole.detector.ui.DetectionViewModel;
+import com.pothole.detector.ui.chatbot.ChatbotSessionStore;
 import dagger.hilt.android.AndroidEntryPoint;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -40,6 +41,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Inject HeartbeatManager heartbeatManager;
     @Inject ApiService        apiService;
+    @Inject ChatbotSessionStore chatbotSessionStore;
 
     private ActivityMainBinding  binding;
     private NavController        navController;
@@ -61,7 +63,8 @@ public class MainActivity extends AppCompatActivity {
             R.id.nav_camera,
             R.id.nav_gallery,
             R.id.nav_detect,
-            R.id.nav_result
+            R.id.nav_result,
+            R.id.nav_chatbot
     ));
 
     private long lastBackPress = 0L;
@@ -303,6 +306,7 @@ public class MainActivity extends AppCompatActivity {
             });
         }
 
+        chatbotSessionStore.clear();
         authPrefs.clear();
         Intent intent = new Intent(this, com.pothole.detector.ui.auth.AuthActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);

@@ -6,8 +6,10 @@ import {
 } from 'recharts'
 import { fetchSummary, fetchRecent, fetchByMonth, fetchMapMarkers } from '../api'
 import { usePresence } from '../App'
+import { WASTE_CATEGORIES, WASTE_CATEGORY_COLORS, wasteCategorySlug } from '../wasteConstants'
 
 const SEV_COLORS = { low: '#15803D', medium: '#D97706', high: '#DC2626' }
+const PRI_COLORS = { low: '#0EA5E9', medium: '#D97706', high: '#DC2626' }
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
 
 function MetricCard({ label, value, icon, accent }) {
@@ -26,6 +28,14 @@ function SeverityBadge({ s }) {
 function StatusBadge({ s }) {
   return <span className={`badge badge-${s}`}>{s?.replace(/_/g, ' ')}</span>
 }
+function TypeBadge({ type }) {
+  const isWaste = type === 'WASTE'
+  return (
+    <span className={`badge ${isWaste ? 'badge-type-waste' : 'badge-type-pothole'}`}>
+      {isWaste ? 'WASTE' : 'POTHOLE'}
+    </span>
+  )
+}
 
 function MapPreview() {
   const ref = useRef(null)
@@ -41,11 +51,14 @@ function MapPreview() {
     }).addTo(map)
     mapRef.current = map
 
-    fetchMapMarkers().then(rows => {
+    fetchMapMarkers({ complaintType: 'ALL' }).then(rows => {
       const pts = (rows || []).filter(r => r.latitude || r.longitude)
       const bounds = []
       pts.slice(0, 200).forEach(r => {
-        const color = SEV_COLORS[r.severity] || '#1D4ED8'
+        const isWaste = r.complaint_type === 'WASTE'
+        const color = isWaste
+          ? (WASTE_CATEGORY_COLORS[r.waste_category] || '#059669')
+          : (SEV_COLORS[r.severity] || '#1D4ED8')
         L.circleMarker([r.latitude, r.longitude], {
           radius: 6, color, weight: 2, fillColor: color, fillOpacity: 0.85,
         }).addTo(map)
@@ -57,26 +70,33 @@ function MapPreview() {
     return () => { map.remove(); mapRef.current = null }
   }, [])
 
-  return <div ref={ref} className="map-frame" role="img" aria-label="Map of reported potholes" />
+  return <div ref={ref} className="map-frame" role="img" aria-label="Map of reported complaints" />
 }
 
 export default function Dashboard() {
   const navigate = useNavigate()
   const { connected } = usePresence()
-  const [summary, setSummary] = useState(null)
-  const [recent, setRecent]   = useState([])
-  const [monthly, setMonthly] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError]     = useState('')
+  const [summaryAll, setSummaryAll]         = useState(null)
+  const [summaryPothole, setSummaryPothole] = useState(null)
+  const [recent, setRecent]                 = useState([])
+  const [monthly, setMonthly]               = useState([])
+  const [loading, setLoading]               = useState(true)
+  const [error, setError]                   = useState('')
 
   function load() {
     setLoading(true)
     setError('')
-    Promise.all([fetchSummary(), fetchRecent(8), fetchByMonth()])
-      .then(([s, r, m]) => {
-        setSummary(s)
-        setRecent(r)
-        setMonthly((m || []).map(row => ({
+    Promise.all([
+      fetchSummary('ALL'),
+      fetchSummary('POTHOLE'),
+      fetchRecent(8, 'ALL'),
+      fetchByMonth('ALL'),
+    ])
+      .then(([allSum, potholeSum, rec, mon]) => {
+        setSummaryAll(allSum)
+        setSummaryPothole(potholeSum)
+        setRecent(rec || [])
+        setMonthly((mon || []).map(row => ({
           name: `${MONTHS[(row.month || 1) - 1]} ${row.year}`,
           count: row.count,
         })))
@@ -98,25 +118,46 @@ export default function Dashboard() {
     )
   }
 
-  const s = summary
+  const s = summaryAll
+  const ps = summaryPothole || {}
   const status = s.by_status || {}
-  const severity = s.by_severity || {}
+  const byType = s.by_complaint_type || {}
+  const potholeCount = byType.POTHOLE ?? ps.total ?? 0
+  const wasteCount = byType.WASTE ?? s.waste?.total ?? 0
+  const wasteByCat = s.waste?.by_category || {}
+  const severity = ps.by_severity || {}
+  const priority = ps.by_priority || {}
   const w = s.workers || { total: 0, available: 0, busy: 0, offline: 0 }
+
   const sevData = [
     { name: 'Low', value: severity.low || 0 },
     { name: 'Medium', value: severity.medium || 0 },
     { name: 'High', value: severity.high || 0 },
   ].filter(d => d.value > 0)
 
+  const priData = [
+    { name: 'Low', value: priority.low || 0 },
+    { name: 'Medium', value: priority.medium || 0 },
+    { name: 'High', value: priority.high || 0 },
+  ].filter(d => d.value > 0)
+
+  const wasteCatData = WASTE_CATEGORIES.map(cat => ({
+    name: cat,
+    count: wasteByCat[cat] || 0,
+    color: WASTE_CATEGORY_COLORS[cat],
+  }))
+
   const reportMetrics = [
     { label: 'Total complaints', value: s.total, icon: '•', accent: 'var(--primary)' },
+    { label: 'Pothole complaints', value: potholeCount, icon: '•', accent: 'var(--verified)' },
+    { label: 'Waste complaints', value: wasteCount, icon: '•', accent: 'var(--low)' },
     { label: 'Newly submitted', value: status.pending, icon: '•', accent: 'var(--pending)' },
     { label: 'Verified', value: status.verified, icon: '•', accent: 'var(--verified)' },
     { label: 'Assigned', value: status.assigned, icon: '•', accent: 'var(--assigned)' },
     { label: 'In progress', value: status.in_progress, icon: '•', accent: 'var(--in-progress)' },
     { label: 'Awaiting verification', value: status.completed_by_worker, icon: '•', accent: 'var(--accent-text)' },
     { label: 'Resolved', value: status.resolved, icon: '•', accent: 'var(--resolved)' },
-    { label: 'High severity', value: severity.high, icon: '•', accent: 'var(--high)' },
+    { label: 'High severity (potholes)', value: severity.high ?? 0, icon: '•', accent: 'var(--high)' },
   ]
   const workerMetrics = [
     { label: 'Online workers', value: s.workers_online ?? 0, icon: '•', accent: 'var(--low)' },
@@ -133,7 +174,7 @@ export default function Dashboard() {
 
   return (
     <div>
-      <p className="page-lead">Live complaint pipeline, worker presence, and the latest citizen reports.</p>
+      <p className="page-lead">Live pothole &amp; waste complaint pipeline, worker presence, and the latest citizen reports.</p>
 
       <div className="section-label">
         Complaints
@@ -150,7 +191,7 @@ export default function Dashboard() {
 
       <div className="charts-grid" style={{ marginBottom: 16 }}>
         <div className="chart-card">
-          <div className="chart-title">Complaint trend</div>
+          <div className="chart-title">Complaint trend (all types)</div>
           {monthly.length === 0
             ? <div className="empty"><p>No dated complaints yet.</p></div>
             : (
@@ -166,14 +207,51 @@ export default function Dashboard() {
             )}
         </div>
         <div className="chart-card">
-          <div className="chart-title">Severity distribution</div>
+          <div className="chart-title">Waste category distribution</div>
+          {wasteCount === 0
+            ? <div className="empty"><p>No waste complaints yet.</p></div>
+            : (
+              <ResponsiveContainer width="100%" height={220}>
+                <BarChart data={wasteCatData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis dataKey="name" tick={{ fill: 'var(--muted)', fontSize: 11 }} axisLine={false} />
+                  <YAxis allowDecimals={false} tick={{ fill: 'var(--muted)', fontSize: 12 }} axisLine={false} tickLine={false} />
+                  <Tooltip {...tooltip} />
+                  <Bar dataKey="count" radius={[6, 6, 0, 0]} name="Waste complaints">
+                    {wasteCatData.map(d => <Cell key={d.name} fill={d.color} />)}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+        </div>
+      </div>
+
+      <div className="charts-grid" style={{ marginBottom: 16 }}>
+        <div className="chart-card">
+          <div className="chart-title">Pothole severity distribution</div>
           {sevData.length === 0
-            ? <div className="empty"><p>No severity data yet.</p></div>
+            ? <div className="empty"><p>No pothole severity data yet.</p></div>
             : (
               <ResponsiveContainer width="100%" height={220}>
                 <PieChart>
                   <Pie data={sevData} dataKey="value" nameKey="name" innerRadius={48} outerRadius={78}>
                     {sevData.map(d => <Cell key={d.name} fill={SEV_COLORS[d.name.toLowerCase()]} />)}
+                  </Pie>
+                  <Legend formatter={v => <span style={{ color: 'var(--text)', fontSize: 13 }}>{v}</span>} />
+                  <Tooltip {...tooltip} />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
+        </div>
+        <div className="chart-card">
+          <div className="chart-title">Pothole priority distribution</div>
+          {priData.length === 0
+            ? <div className="empty"><p>No pothole priority data yet.</p></div>
+            : (
+              <ResponsiveContainer width="100%" height={220}>
+                <PieChart>
+                  <Pie data={priData} dataKey="value" nameKey="name" innerRadius={48} outerRadius={78}>
+                    {priData.map(d => <Cell key={d.name} fill={PRI_COLORS[d.name.toLowerCase()]} />)}
                   </Pie>
                   <Legend formatter={v => <span style={{ color: 'var(--text)', fontSize: 13 }}>{v}</span>} />
                   <Tooltip {...tooltip} />
@@ -190,7 +268,7 @@ export default function Dashboard() {
             <table>
               <thead>
                 <tr>
-                  <th>ID</th><th>Severity</th><th>Priority</th>
+                  <th>ID</th><th>Type</th><th>Classification</th>
                   <th>Confidence</th><th>Status</th><th>Date</th>
                 </tr>
               </thead>
@@ -198,16 +276,28 @@ export default function Dashboard() {
                 {recent.length === 0 && (
                   <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--muted)', padding: 32 }}>No complaints yet</td></tr>
                 )}
-                {recent.map(r => (
-                  <tr key={r.id} onClick={() => navigate(`/reports/${r.id}`)}>
-                    <td style={{ fontFamily: 'ui-monospace, monospace', fontSize: 12 }}>{r.id.substring(0, 8)}</td>
-                    <td><SeverityBadge s={r.severity} /></td>
-                    <td><SeverityBadge s={r.priority} /></td>
-                    <td>{Math.round((r.confidence || 0) * 100)}%</td>
-                    <td><StatusBadge s={r.status} /></td>
-                    <td style={{ color: 'var(--muted)', fontSize: 13 }}>{new Date(r.created_at).toLocaleString()}</td>
-                  </tr>
-                ))}
+                {recent.map(r => {
+                  const isWaste = r.complaint_type === 'WASTE'
+                  const conf = isWaste ? (r.waste_confidence ?? r.confidence ?? 0) : (r.confidence || 0)
+                  return (
+                    <tr key={r.id} onClick={() => navigate(`/reports/${r.id}`)}>
+                      <td style={{ fontFamily: 'ui-monospace, monospace', fontSize: 12 }}>{r.id.substring(0, 8)}</td>
+                      <td><TypeBadge type={r.complaint_type} /></td>
+                      <td>
+                        {isWaste ? (
+                          <span className={`badge badge-waste-${wasteCategorySlug(r.waste_category)}`}>
+                            {r.waste_category || 'Unclassified'}
+                          </span>
+                        ) : (
+                          <SeverityBadge s={r.severity} />
+                        )}
+                      </td>
+                      <td>{Math.round(conf * 100)}%</td>
+                      <td><StatusBadge s={r.status} /></td>
+                      <td style={{ color: 'var(--muted)', fontSize: 13 }}>{new Date(r.created_at).toLocaleString()}</td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>

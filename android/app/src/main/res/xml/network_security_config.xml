@@ -27,10 +27,9 @@
         <domain includeSubdomains="false">10.0.2.2</domain>
     </domain-config>
 
-    <!-- Physical device: any private LAN IP (192.168.x.x, 10.x.x.x, 172.16-31.x.x) -->
+    <!-- Physical device: PC Wi-Fi LAN IP -->
     <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">10.44.101.107</domain>
-        <domain includeSubdomains="false">10.62.44.107</domain>
+        <domain includeSubdomains="false">192.168.1.30</domain>
     </domain-config>
 
     <!-- Wildcard for entire 192.168.x.x range -->

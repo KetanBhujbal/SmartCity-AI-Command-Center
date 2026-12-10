@@ -265,13 +265,20 @@ Check whether a new pothole image+location matches an existing report.
 """,
 )
 async def check_duplicate_endpoint(
-    image: UploadFile = File(..., description="Pothole photo to check"),
+    image: UploadFile = File(..., description="Photo to check"),
     latitude: float = Form(..., ge=-90.0, le=90.0),
     longitude: float = Form(..., ge=-180.0, le=180.0),
+    complaint_type: str = Form("POTHOLE", description="'POTHOLE' or 'WASTE'"),
     db: Session = Depends(get_db),
 ):
     image_bytes = await image.read()
-    result = check_duplicate(db, image_bytes, latitude, longitude)
+    norm_type = (complaint_type or "POTHOLE").strip().upper()
+    if norm_type not in ("POTHOLE", "WASTE"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="complaint_type must be POTHOLE or WASTE",
+        )
+    result = check_duplicate(db, image_bytes, latitude, longitude, complaint_type=norm_type)
 
     return DuplicateCheckResponse(
         possible_duplicate=result.possible_duplicate,
@@ -622,47 +629,86 @@ async def submit_dual_report(
     "/",
     response_model=ReportResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Submit a new pothole report",
+    summary="Submit a new pothole or waste complaint",
     description="""
-Submit a pothole detection report from the Android app.
+Submit a pothole or waste complaint from the Android app.
 
-**Form fields:**
+**Common form fields:**
 - `image` — JPEG/PNG/WebP photo (max 10 MB)
 - `latitude` / `longitude` — GPS coordinates
-- `confidence` — AI model confidence (0.0–1.0)
-- `bbox_x`, `bbox_y`, `bbox_width`, `bbox_height` — normalised bounding box (0.0–1.0)
-- `image_width`, `image_height` — original image size in pixels
-- `detected_at` — ISO 8601 timestamp of detection
+- `complaint_type` — `POTHOLE` (default, backward compatible) or `WASTE`
 - `user_confirmed_submission` — true when user clicked "Submit Anyway" on a duplicate warning
 
-**Severity** is calculated from bounding box area (NOT confidence):
-- < 5% of image area → **low**
-- 5–15% → **medium**
-- ≥ 15% → **high**
+**Pothole fields (required when `complaint_type=POTHOLE`):**
+- `confidence`, `bbox_x`, `bbox_y`, `bbox_width`, `bbox_height`, `image_width`, `image_height`, `detected_at`
 
-**Duplicate check** is re-run server-side for every submission (cannot trust client values).
+**Waste fields (used when `complaint_type=WASTE`):**
+- `waste_category` — `Hazardous`, `Non-Recyclable`, `Organic`, or `Recyclable`
+- `waste_confidence`, `waste_probabilities` (optional JSON), `waste_manual_override`
 """,
 )
 async def submit_report(
     request: Request,
-    image: UploadFile = File(..., description="Pothole photo (JPEG/PNG/WebP, max 10 MB)"),
+    image: UploadFile = File(..., description="Complaint photo (JPEG/PNG/WebP, max 10 MB)"),
     latitude: float = Form(..., ge=-90.0, le=90.0, description="GPS latitude"),
     longitude: float = Form(..., ge=-180.0, le=180.0, description="GPS longitude"),
     address: Optional[str] = Form(None, description="Human-readable address (optional)"),
-    confidence: float = Form(..., ge=0.0, le=1.0, description="AI confidence score (0-1)"),
-    bbox_x: float = Form(..., ge=0.0, le=1.0, description="BBox left-x normalised"),
-    bbox_y: float = Form(..., ge=0.0, le=1.0, description="BBox top-y normalised"),
-    bbox_width: float = Form(..., gt=0.0, le=1.0, description="BBox width normalised"),
-    bbox_height: float = Form(..., gt=0.0, le=1.0, description="BBox height normalised"),
-    image_width: int = Form(..., gt=0, le=16000, description="Image width in pixels"),
-    image_height: int = Form(..., gt=0, le=16000, description="Image height in pixels"),
-    detected_at: datetime = Form(..., description="When detection ran (ISO 8601)"),
-    raw_detections: Optional[str] = Form(None, description="Raw YOLO JSON output (stringified)"),
-    model_version: Optional[str] = Form("yolov8n", description="YOLO model version"),
+    complaint_type: str = Form("POTHOLE", description="Complaint domain: POTHOLE or WASTE"),
+    waste_category: Optional[str] = Form(None, description="Waste category when complaint_type=WASTE"),
+    waste_confidence: Optional[float] = Form(None, ge=0.0, le=1.0, description="Waste prediction confidence"),
+    waste_probabilities: Optional[str] = Form(None, description="JSON dict of 4 waste class probabilities"),
+    waste_manual_override: bool = Form(False, description="True if user selected/overrode waste category"),
+    confidence: Optional[float] = Form(None, ge=0.0, le=1.0, description="AI confidence score (0-1)"),
+    bbox_x: Optional[float] = Form(None, ge=0.0, le=1.0, description="BBox left-x normalised"),
+    bbox_y: Optional[float] = Form(None, ge=0.0, le=1.0, description="BBox top-y normalised"),
+    bbox_width: Optional[float] = Form(None, gt=0.0, le=1.0, description="BBox width normalised"),
+    bbox_height: Optional[float] = Form(None, gt=0.0, le=1.0, description="BBox height normalised"),
+    image_width: Optional[int] = Form(None, gt=0, le=16000, description="Image width in pixels"),
+    image_height: Optional[int] = Form(None, gt=0, le=16000, description="Image height in pixels"),
+    detected_at: Optional[datetime] = Form(None, description="When detection ran (ISO 8601)"),
+    raw_detections: Optional[str] = Form(None, description="Raw AI JSON output (stringified)"),
+    model_version: Optional[str] = Form(None, description="AI model version"),
     inference_time_ms: Optional[float] = Form(None, ge=0, description="Inference time (ms)"),
     user_confirmed_submission: bool = Form(False, description="User confirmed despite duplicate warning"),
     db: Session = Depends(get_db),
 ):
+    from datetime import timezone as _tz
+    from app.models.pothole_report import ComplaintType
+    from app.services.waste_inference import WASTE_CLASSES
+
+    norm_type = (complaint_type or "POTHOLE").strip().upper()
+    if norm_type not in ("POTHOLE", "WASTE"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="complaint_type must be 'POTHOLE' or 'WASTE'",
+        )
+
+    if norm_type == "POTHOLE":
+        missing = [
+            name for name, val in (
+                ("confidence", confidence),
+                ("bbox_x", bbox_x),
+                ("bbox_y", bbox_y),
+                ("bbox_width", bbox_width),
+                ("bbox_height", bbox_height),
+                ("image_width", image_width),
+                ("image_height", image_height),
+                ("detected_at", detected_at),
+            )
+            if val is None
+        ]
+        if missing:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Missing required pothole fields: {missing}",
+            )
+    else:
+        if not waste_category or waste_category not in WASTE_CLASSES:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"waste_category must be one of: {list(WASTE_CLASSES)}",
+            )
+
     # ── Resolve optional user from Authorization header ─────────────────────
     linked_user_id = None
     auth_header = request.headers.get("Authorization", "")
@@ -688,10 +734,10 @@ async def submit_report(
     # ── Compute pHash for this image ────────────────────────────────────────
     image_hash = compute_phash(image_bytes)
 
-    # ── Server-side duplicate check (re-validate even if client checked) ────
+    # ── Server-side duplicate check (scoped by complaint_type) ──────────────
     from io import BytesIO
     from app.models.pothole_report import DuplicateStatus as DS
-    dup_result = check_duplicate(db, image_bytes, latitude, longitude)
+    dup_result = check_duplicate(db, image_bytes, latitude, longitude, complaint_type=norm_type)
 
     dup_status = DS.NONE
     dup_of = None
@@ -708,12 +754,13 @@ async def submit_report(
     # ── Save image to disk ──────────────────────────────────────────────────
     # Use bytes-based helper to avoid UploadFile.content_type setter restriction
     content_type = image.content_type or "image/jpeg"
+    default_filename = "waste.jpg" if norm_type == "WASTE" else "pothole.jpg"
     image_url, actual_w, actual_h = await save_image_from_bytes(
-        image_bytes, content_type, image.filename or "pothole.jpg"
+        image_bytes, content_type, image.filename or default_filename
     )
 
-    eff_w = image_width if image_width > 0 else actual_w
-    eff_h = image_height if image_height > 0 else actual_h
+    eff_w = image_width if (image_width and image_width > 0) else actual_w
+    eff_h = image_height if (image_height and image_height > 0) else actual_h
 
     raw_det = None
     if raw_detections:
@@ -722,22 +769,47 @@ async def submit_report(
         except (json.JSONDecodeError, ValueError):
             raw_det = {"raw": raw_detections}
 
+    parsed_probs = None
+    if waste_probabilities:
+        try:
+            loaded_probs = json.loads(waste_probabilities)
+            if isinstance(loaded_probs, dict):
+                parsed_probs = {str(k): float(v) for k, v in loaded_probs.items()}
+        except (json.JSONDecodeError, ValueError, TypeError):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="waste_probabilities must be valid JSON mapping class names to floats",
+            )
+
+    eff_conf = (
+        waste_confidence
+        if (norm_type == "WASTE" and waste_confidence is not None)
+        else (confidence if confidence is not None else 0.0)
+    )
+    eff_detected_at = detected_at or datetime.now(_tz.utc)
+    eff_model = model_version or ("waste_mobilenetv2_h5" if norm_type == "WASTE" else "yolov8n")
+
     data = ReportCreate(
         latitude=latitude,
         longitude=longitude,
         address=address,
-        confidence=confidence,
-        bbox_x=bbox_x,
-        bbox_y=bbox_y,
-        bbox_width=bbox_width,
-        bbox_height=bbox_height,
+        confidence=eff_conf,
+        bbox_x=bbox_x if bbox_x is not None else 0.0,
+        bbox_y=bbox_y if bbox_y is not None else 0.0,
+        bbox_width=bbox_width if bbox_width is not None else 0.0,
+        bbox_height=bbox_height if bbox_height is not None else 0.0,
         image_width=eff_w,
         image_height=eff_h,
-        detected_at=detected_at,
+        detected_at=eff_detected_at,
         raw_detections=raw_det,
-        model_version=model_version,
+        model_version=eff_model,
         inference_time_ms=inference_time_ms,
         user_confirmed_submission=user_confirmed_submission,
+        complaint_type=ComplaintType(norm_type),
+        waste_category=waste_category if norm_type == "WASTE" else None,
+        waste_confidence=waste_confidence if norm_type == "WASTE" else None,
+        waste_probabilities=parsed_probs if norm_type == "WASTE" else None,
+        waste_manual_override=waste_manual_override if norm_type == "WASTE" else False,
     )
 
     report = report_service.create_report(
@@ -768,9 +840,17 @@ async def submit_report(
 def get_map_markers(
     severity: Optional[str] = Query(None, description="Filter by severity: low|medium|high"),
     report_status: Optional[str] = Query(None, alias="status", description="Filter by status"),
+    complaint_type: Optional[str] = Query(None, description="Filter: POTHOLE | WASTE | ALL"),
+    waste_category: Optional[str] = Query(None, description="Filter by waste category"),
     db: Session = Depends(get_db),
 ):
-    return report_service.get_map_reports(db, severity=severity, status=report_status)
+    return report_service.get_map_reports(
+        db,
+        severity=severity,
+        status=report_status,
+        complaint_type=complaint_type,
+        waste_category=waste_category,
+    )
 
 
 # ── GET /api/reports/ ─────────────────────────────────────────────────────────
@@ -779,13 +859,15 @@ def get_map_markers(
     "/",
     response_model=PaginatedReports,
     summary="List all reports",
-    description="Returns paginated pothole reports. Supports filtering by severity, status, and priority.",
+    description="Returns paginated pothole and waste reports. Supports filtering by severity, status, priority, complaint_type, and waste_category.",
 )
 def list_reports(
     severity: Optional[str] = Query(None, description="Filter: low | medium | high"),
     report_status: Optional[str] = Query(None, alias="status", description="Filter by status"),
     priority: Optional[str] = Query(None, description="Filter: low | medium | high"),
-    search: Optional[str] = Query(None, description="Match complaint id or address"),
+    complaint_type: Optional[str] = Query(None, description="Filter: POTHOLE | WASTE | ALL"),
+    waste_category: Optional[str] = Query(None, description="Filter: Hazardous | Non-Recyclable | Organic | Recyclable"),
+    search: Optional[str] = Query(None, description="Match complaint id, address, or waste category"),
     sort: str = Query("latest", description="latest or priority"),
     page: int = Query(1, ge=1, description="Page number (1-indexed)"),
     page_size: int = Query(20, ge=1, le=100, description="Results per page (max 100)"),
@@ -794,8 +876,16 @@ def list_reports(
     if sort not in ("latest", "priority"):
         raise HTTPException(status_code=422, detail="sort must be latest or priority")
     total, items = report_service.get_reports(
-        db, severity=severity, status=report_status,
-        priority=priority, search=search, sort=sort, page=page, page_size=page_size,
+        db,
+        severity=severity,
+        status=report_status,
+        priority=priority,
+        complaint_type=complaint_type,
+        waste_category=waste_category,
+        search=search,
+        sort=sort,
+        page=page,
+        page_size=page_size,
     )
     pages = math.ceil(total / page_size) if page_size else 1
     enriched = [_with_reporter(r, db) for r in items]

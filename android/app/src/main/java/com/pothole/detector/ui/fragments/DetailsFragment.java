@@ -1,5 +1,7 @@
 package com.pothole.detector.ui.fragments;
 
+import android.graphics.Bitmap;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -11,6 +13,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.request.target.CustomTarget;
+import com.bumptech.glide.request.transition.Transition;
 import com.pothole.detector.data.api.ApiService;
 import com.pothole.detector.data.api.ReportResponse;
 import com.pothole.detector.data.local.AppDatabase;
@@ -44,6 +48,8 @@ public class DetailsFragment extends Fragment {
     @Inject AppDatabase db;
     @Inject ApiService  apiService;
     private FragmentDetailsBinding binding;
+    private boolean localImageLoaded = false;
+    private boolean currentIsWaste = false;
 
     private static final SimpleDateFormat SDF =
             new SimpleDateFormat("dd MMM yyyy  HH:mm:ss", Locale.US);
@@ -93,26 +99,74 @@ public class DetailsFragment extends Fragment {
     // ── Bind local Room entity ──────────────────────────────────────────────
 
     private void bindEntity(DetectionEntity e) {
-        Glide.with(this).load(Uri.parse(e.imageUri)).centerCrop().into(binding.imgDetail);
-        binding.bboxOverlay.setImageUri(Uri.parse(e.imageUri), requireContext());
+        boolean isWaste = "WASTE".equalsIgnoreCase(e.complaintType);
+        currentIsWaste = isWaste;
+        Uri localUri = safeParseUri(e.imageUri);
+        String fallbackUrl = resolveServerUrl(e.serverImageUrl);
 
-        com.pothole.detector.data.detector.BoundingBox box =
-                new com.pothole.detector.data.detector.BoundingBox(
-                        e.bboxX, e.bboxY,
-                        e.bboxX + e.bboxWidth, e.bboxY + e.bboxHeight,
-                        e.confidence, "pothole");
-        com.pothole.detector.data.detector.DetectionResult result =
-                new com.pothole.detector.data.detector.DetectionResult(
-                        Collections.singletonList(box),
-                        e.inferenceTimeMs, e.imageWidth, e.imageHeight, e.isPlaceholder);
-        binding.bboxOverlay.setDetectionResult(result);
+        if (isWaste) {
+            ViewGroup.LayoutParams lp = binding.imgDetail.getLayoutParams();
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            lp.height = (int) (260 * getResources().getDisplayMetrics().density);
+            binding.imgDetail.setLayoutParams(lp);
+            binding.imgDetail.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            binding.imgDetail.setVisibility(View.VISIBLE);
+            binding.bboxOverlay.setVisibility(View.GONE);
+            if (canReadUri(localUri)) {
+                localImageLoaded = true;
+                Glide.with(this).load(localUri).centerCrop().into(binding.imgDetail);
+            } else if (fallbackUrl != null) {
+                localImageLoaded = true;
+                Glide.with(this).load(fallbackUrl).centerCrop().into(binding.imgDetail);
+            } else {
+                localImageLoaded = false;
+            }
+
+            binding.tvDetailsHeading.setText("Waste Complaint Details");
+            binding.tvTypeBadge.setVisibility(View.VISIBLE);
+            binding.tvTypeBadge.setText("WASTE");
+            binding.rowWasteCategory.setVisibility(View.VISIBLE);
+            binding.tvWasteCategory.setText(e.wasteCategory != null ? e.wasteCategory : "—");
+            binding.rowManualSelection.setVisibility(View.VISIBLE);
+            binding.tvManualSelection.setText(
+                    e.isManualWasteSelection ? "Manually selected / corrected" : "AI predicted");
+
+            float conf = e.wasteConfidence != null ? e.wasteConfidence : e.confidence;
+            binding.tvConfidence.setText(conf > 0f
+                    ? String.format(Locale.US, "%.1f%%", conf * 100f) : "—");
+            binding.tvInference.setText(e.inferenceTimeMs > 0
+                    ? e.inferenceTimeMs + " ms" : "waste_mobilenetv2_h5");
+        } else {
+            binding.imgDetail.setVisibility(View.GONE);
+            binding.bboxOverlay.setVisibility(View.VISIBLE);
+            localImageLoaded = localUri != null && binding.bboxOverlay.setImageUri(localUri, requireContext());
+            if (!localImageLoaded && fallbackUrl != null) {
+                loadBitmapIntoOverlay(fallbackUrl);
+            }
+
+            com.pothole.detector.data.detector.BoundingBox box =
+                    new com.pothole.detector.data.detector.BoundingBox(
+                            e.bboxX, e.bboxY,
+                            e.bboxX + e.bboxWidth, e.bboxY + e.bboxHeight,
+                            e.confidence, "pothole");
+            com.pothole.detector.data.detector.DetectionResult result =
+                    new com.pothole.detector.data.detector.DetectionResult(
+                            Collections.singletonList(box),
+                            e.inferenceTimeMs, e.imageWidth, e.imageHeight, e.isPlaceholder);
+            binding.bboxOverlay.setDetectionResult(result);
+
+            binding.tvDetailsHeading.setText("Detection Details");
+            binding.tvTypeBadge.setVisibility(View.GONE);
+            binding.rowWasteCategory.setVisibility(View.GONE);
+            binding.rowManualSelection.setVisibility(View.GONE);
+            binding.tvConfidence.setText(String.format(Locale.US, "%.1f%%", e.confidence * 100));
+            binding.tvInference.setText(e.inferenceTimeMs + " ms");
+        }
 
         binding.tvSeverity.setText(capitalise(e.severity));
         binding.tvPriority.setText(capitalise(e.priority));
-        binding.tvConfidence.setText(String.format(Locale.US, "%.1f%%", e.confidence * 100));
         binding.tvLocation.setText(String.format(Locale.US, "%.6f, %.6f", e.latitude, e.longitude));
         binding.tvDate.setText(SDF.format(new Date(e.timestamp)));
-        binding.tvInference.setText(e.inferenceTimeMs + " ms");
 
         // Show cached server status if available, otherwise show submission state
         if (e.submittedToServer && e.serverId != null) {
@@ -144,11 +198,21 @@ public class DetailsFragment extends Fragment {
                             db.detectionDao().updateServerStatus(serverId, status));
 
                     // Update UI
+                    String serverUrl = resolveServerUrl(r.body().imageUrl);
                     new Handler(Looper.getMainLooper()).post(() -> {
                         if (isAdded() && binding != null) {
                             binding.tvSubmitted.setText(
                                     "✅ Submitted · Status: " + capitalise(status)
                                     + "\nID: " + serverId);
+                            if (!localImageLoaded && serverUrl != null) {
+                                if (currentIsWaste) {
+                                    localImageLoaded = true;
+                                    Glide.with(DetailsFragment.this)
+                                            .load(serverUrl).centerCrop().into(binding.imgDetail);
+                                } else {
+                                    loadBitmapIntoOverlay(serverUrl);
+                                }
+                            }
                         }
                     });
                 }
@@ -206,13 +270,33 @@ public class DetailsFragment extends Fragment {
             Glide.with(this).load(url).centerCrop().into(binding.imgDetail);
         }
 
+        boolean isWaste = "WASTE".equalsIgnoreCase(r.complaintType);
+        if (isWaste) {
+            binding.tvDetailsHeading.setText("Waste Complaint Details");
+            binding.tvTypeBadge.setVisibility(View.VISIBLE);
+            binding.tvTypeBadge.setText("WASTE");
+            binding.rowWasteCategory.setVisibility(View.VISIBLE);
+            binding.tvWasteCategory.setText(r.wasteCategory != null ? r.wasteCategory : "—");
+            binding.rowManualSelection.setVisibility(View.VISIBLE);
+            binding.tvManualSelection.setText(
+                    Boolean.TRUE.equals(r.wasteManualOverride)
+                            ? "Manually selected / corrected"
+                            : "AI predicted");
+        } else {
+            binding.tvDetailsHeading.setText("Detection Details");
+            binding.tvTypeBadge.setVisibility(View.GONE);
+            binding.rowWasteCategory.setVisibility(View.GONE);
+            binding.rowManualSelection.setVisibility(View.GONE);
+        }
+
         String severity = r.combinedSeverity != null && !r.combinedSeverity.isEmpty()
                 ? r.combinedSeverity : r.severity;
         String priority = r.priorityCategory != null && !r.priorityCategory.isEmpty()
                 ? r.priorityCategory : r.priority;
+        float conf = (isWaste && r.wasteConfidence != null) ? r.wasteConfidence : r.confidence;
         binding.tvSeverity.setText(capitalise(severity));
         binding.tvPriority.setText(capitalise(priority));
-        binding.tvConfidence.setText(String.format(Locale.US, "%.1f%%", r.confidence * 100));
+        binding.tvConfidence.setText(String.format(Locale.US, "%.1f%%", conf * 100));
         binding.tvLocation.setText(String.format(Locale.US, "%.6f, %.6f", r.latitude, r.longitude));
         binding.tvDate.setText(r.detectedAt != null ? r.detectedAt : (r.createdAt != null ? r.createdAt : "—"));
         binding.tvInference.setText("(server record)");
@@ -227,6 +311,51 @@ public class DetailsFragment extends Fragment {
             }
         }
         binding.tvSubmitted.setText(server);
+    }
+
+    @Nullable
+    private Uri safeParseUri(@Nullable String raw) {
+        if (raw == null || raw.isEmpty()) return null;
+        try {
+            return Uri.parse(raw);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private boolean canReadUri(@Nullable Uri uri) {
+        if (uri == null || !isAdded()) return false;
+        try (java.io.InputStream is = requireContext().getContentResolver().openInputStream(uri)) {
+            return is != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @Nullable
+    private String resolveServerUrl(@Nullable String path) {
+        if (path == null || path.isEmpty() || !isAdded()) return null;
+        return path.startsWith("http") ? path : resolveImage(path);
+    }
+
+    private void loadBitmapIntoOverlay(String url) {
+        if (!isAdded() || binding == null) return;
+        Glide.with(this)
+                .asBitmap()
+                .load(url)
+                .into(new CustomTarget<Bitmap>() {
+                    @Override
+                    public void onResourceReady(@NonNull Bitmap resource,
+                                                @Nullable Transition<? super Bitmap> transition) {
+                        if (!isAdded() || binding == null) return;
+                        localImageLoaded = true;
+                        binding.bboxOverlay.setImageBitmap(resource);
+                    }
+
+                    @Override
+                    public void onLoadCleared(@Nullable Drawable placeholder) {
+                    }
+                });
     }
 
     private String resolveImage(String path) {

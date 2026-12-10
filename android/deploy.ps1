@@ -4,9 +4,14 @@
 
 $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 
-# Gradle outputs to C:\AndroidBuilds (custom buildDir) — fall back to default if not found
-$apkPrimary  = "C:\AndroidBuilds\pothole\app\outputs\apk\debug\app-debug.apk"
-$apkFallback = "app\build\outputs\apk\debug\app-debug.apk"
+# Prefer Android Studio's bundled JBR (JDK 21) so Gradle 8.4 does not run on JDK 24+
+$studioJbr = "C:\Program Files\Android\Android Studio\jbr"
+if (Test-Path "$studioJbr\bin\java.exe") {
+    $env:JAVA_HOME = $studioJbr
+}
+
+$apkPrimary  = "app\build\outputs\apk\debug\app-debug.apk"
+$apkFallback = "C:\AndroidBuilds\pothole\app\outputs\apk\debug\app-debug.apk"
 $apk = if (Test-Path $apkPrimary) { $apkPrimary } else { $apkFallback }
 
 Write-Host ""

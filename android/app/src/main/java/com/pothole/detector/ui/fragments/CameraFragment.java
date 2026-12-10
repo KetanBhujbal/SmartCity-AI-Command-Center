@@ -172,7 +172,7 @@ public class CameraFragment extends Fragment implements EasyPermissions.Permissi
                     vm.setCapturedUri(uri);
                     if (!isAdded() || getView() == null) return;
                     Navigation.findNavController(requireView())
-                            .navigate(R.id.action_camera_to_detect);
+                            .navigate(R.id.action_camera_to_complaint_type);
                 });
             }
 

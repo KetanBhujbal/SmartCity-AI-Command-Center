@@ -18,7 +18,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:letterSpacing="0.08"
-            android:text="POTHOLE DETECTOR"
+            android:text="@string/brand_tagline"
             android:textColor="@color/nav_active"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -37,7 +37,8 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="36dp"
             android:layout_marginTop="6dp"
-            android:text="Report hazards and track your submissions"
+            android:gravity="center"
+            android:text="@string/auth_subtitle"
             android:textColor="@color/text_secondary"
             android:textSize="14sp" />
 

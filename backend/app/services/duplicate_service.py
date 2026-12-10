@@ -96,9 +96,9 @@ def _pair_similarity(hex1: str, hex2: str) -> float:
         import imagehash
         h1 = imagehash.hex_to_hash(hex1)
         h2 = imagehash.hex_to_hash(hex2)
-        hamming = h1 - h2
+        hamming = int(h1 - h2)
         total = max(1, len(h1.hash.flatten()))
-        return max(0.0, (1.0 - hamming / total) * 100.0)
+        return float(max(0.0, (1.0 - hamming / total) * 100.0))
     except Exception:
         return 0.0
 
@@ -169,19 +169,27 @@ def _is_null_island(lat: float, lon: float) -> bool:
     return abs(lat) < _NULL_ISLAND_DELTA and abs(lon) < _NULL_ISLAND_DELTA
 
 
-def find_candidate_reports(db: Session, lat: float, lon: float) -> list:
+def find_candidate_reports(
+    db: Session,
+    lat: float,
+    lon: float,
+    complaint_type: str = "POTHOLE",
+) -> list:
     """
-    Nearby GPS pre-filter plus recent reports (covers GPS drift / missing hashes).
+    Nearby GPS pre-filter plus recent reports (covers GPS drift / missing hashes),
+    strictly scoped to the same complaint_type ('POTHOLE' or 'WASTE').
     When lat/lon are near (0, 0) — i.e. GPS was unavailable — skip the GPS filter
     entirely and rely only on the recent-fallback list so image-hash alone decides.
     """
     from app.models.pothole_report import PotholeReport
 
+    normalized_type = (complaint_type or "POTHOLE").strip().upper()
     nearby = []
     if not _is_null_island(lat, lon):
         nearby = (
             db.query(PotholeReport)
             .filter(
+                PotholeReport.complaint_type == normalized_type,
                 PotholeReport.latitude.between(lat - LAT_LNG_DELTA, lat + LAT_LNG_DELTA),
                 PotholeReport.longitude.between(lon - LAT_LNG_DELTA, lon + LAT_LNG_DELTA),
             )
@@ -191,6 +199,7 @@ def find_candidate_reports(db: Session, lat: float, lon: float) -> list:
         )
     recent = (
         db.query(PotholeReport)
+        .filter(PotholeReport.complaint_type == normalized_type)
         .order_by(PotholeReport.created_at.desc())
         .limit(RECENT_FALLBACK_LIMIT)
         .all()
@@ -210,6 +219,7 @@ def check_duplicate(
     image_bytes: bytes,
     lat: float,
     lon: float,
+    complaint_type: str = "POTHOLE",
 ) -> DuplicateMatch:
     from app.models.pothole_report import PotholeReport
 
@@ -227,7 +237,7 @@ def check_duplicate(
         log.warning("check_duplicate: could not hash image; skipping")
         return no_dup
 
-    candidates: list[PotholeReport] = find_candidate_reports(db, lat, lon)
+    candidates: list[PotholeReport] = find_candidate_reports(db, lat, lon, complaint_type=complaint_type)
     if not candidates:
         log.info("check_duplicate: no candidate reports in database")
         return no_dup
@@ -269,8 +279,8 @@ def check_duplicate(
                 existing_report_id=report.id,
                 existing_report_status=report.status.value if report.status else None,
                 existing_image_url=report.image_url,
-                similarity=round(sim, 1),
-                distance_meters=round(dist, 1),
+                similarity=float(round(sim, 1)),
+                distance_meters=float(round(dist, 1)),
             )
 
     try:

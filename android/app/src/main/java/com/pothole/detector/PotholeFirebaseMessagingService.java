@@ -32,10 +32,8 @@ import retrofit2.converter.gson.GsonConverterFactory;
  */
 public class PotholeFirebaseMessagingService {
 
-    private static final String TAG          = "PotholeFCM";
-    public  static final String CHANNEL_ID   = "pothole_notifications";
-    private static final String CHANNEL_NAME = "Pothole Alerts";
-    private static final String CHANNEL_DESC = "Notifications for pothole complaints and repairs";
+    private static final String TAG        = "PotholeFCM";
+    public  static final String CHANNEL_ID = "pothole_notifications";
 
     // ── Show a local system notification ──────────────────────────────────────
 
@@ -146,9 +144,11 @@ public class PotholeFirebaseMessagingService {
     private static void createNotificationChannel(@NonNull Context context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH
+                    CHANNEL_ID,
+                    context.getString(R.string.notification_channel_name),
+                    NotificationManager.IMPORTANCE_HIGH
             );
-            channel.setDescription(CHANNEL_DESC);
+            channel.setDescription(context.getString(R.string.notification_channel_desc));
             NotificationManager mgr = context.getSystemService(NotificationManager.class);
             if (mgr != null) mgr.createNotificationChannel(channel);
         }

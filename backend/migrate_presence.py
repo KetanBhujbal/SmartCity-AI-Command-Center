@@ -25,6 +25,9 @@ def run_presence_migration(database_url: str) -> None:
     Idempotent migration for presence system.
     Adds columns if they don't exist; creates table if not exists.
     """
+    if not (database_url or "").strip().lower().startswith("postgres"):
+        return
+
     import psycopg2
     from urllib.parse import urlparse
 

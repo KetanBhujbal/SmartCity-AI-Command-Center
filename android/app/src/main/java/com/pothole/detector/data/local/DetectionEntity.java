@@ -25,4 +25,10 @@ public class DetectionEntity {
     public String serverId;           // UUID from backend
     public String serverImageUrl;     // absolute URL on backend
     public String serverStatus;       // latest status synced from server (pending/verified/resolved…)
+
+    @NonNull
+    public String complaintType = "POTHOLE"; // POTHOLE | WASTE
+    public String wasteCategory;
+    public Float  wasteConfidence;
+    public boolean isManualWasteSelection;
 }

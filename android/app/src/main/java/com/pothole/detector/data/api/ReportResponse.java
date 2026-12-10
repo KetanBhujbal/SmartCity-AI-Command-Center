@@ -2,6 +2,7 @@ package com.pothole.detector.data.api;
 
 import com.google.gson.annotations.SerializedName;
 import java.util.List;
+import java.util.Map;
 
 public class ReportResponse {
     public String id;
@@ -24,6 +25,11 @@ public class ReportResponse {
     @SerializedName("assessment_quality") public String assessmentQuality;
     @SerializedName("top_view_image_path") public String topViewImagePath;
     @SerializedName("side_view_image_path") public String sideViewImagePath;
+    @SerializedName("complaint_type") public String complaintType;
+    @SerializedName("waste_category") public String wasteCategory;
+    @SerializedName("waste_confidence") public Float wasteConfidence;
+    @SerializedName("waste_probabilities") public Map<String, Float> wasteProbabilities;
+    @SerializedName("waste_manual_override") public Boolean wasteManualOverride;
     @SerializedName("detected_at") public String detectedAt;
     @SerializedName("created_at")  public String createdAt;
     @SerializedName("updated_at")  public String updatedAt;

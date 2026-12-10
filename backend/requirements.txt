@@ -12,10 +12,13 @@ bcrypt>=4.0.0
 pillow>=10.4.0
 # Needed to run the trained pothole YOLOv8 TFLite weights on the server
 ai-edge-litert>=2.1.4
+# Needed to run the MobileNetV2 waste_model.h5 classifier on the server
+tensorflow==2.22.0
 imagehash==4.3.2
 PyWavelets>=1.4.1
 python-dotenv==1.0.1
 aiofiles==24.1.0
 httpx==0.27.2
+groq==1.7.0
 requests>=2.32.0
 email-validator==2.2.0

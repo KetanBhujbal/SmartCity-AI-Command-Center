@@ -89,7 +89,7 @@ public class AppModule {
     @Provides @Singleton
     public static AppDatabase provideDatabase(@ApplicationContext Context ctx) {
         return Room.databaseBuilder(ctx, AppDatabase.class, "pothole_db")
-                .fallbackToDestructiveMigration()
+                .addMigrations(AppDatabase.MIGRATION_3_4)
                 .build();
     }
 

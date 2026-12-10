@@ -11,6 +11,9 @@
         <action
             android:id="@+id/action_dashboard_to_jobs"
             app:destination="@id/nav_worker_jobs" />
+        <action
+            android:id="@+id/action_dashboard_to_chatbot"
+            app:destination="@id/nav_worker_chatbot" />
     </fragment>
 
     <fragment
@@ -45,5 +48,10 @@
         android:id="@+id/nav_worker_notifications"
         android:name="com.pothole.detector.ui.worker.WorkerNotificationsFragment"
         android:label="Notifications"/>
+
+    <fragment
+        android:id="@+id/nav_worker_chatbot"
+        android:name="com.pothole.detector.ui.chatbot.ChatbotFragment"
+        android:label="SmartCity AI Assistant"/>
 
 </navigation>

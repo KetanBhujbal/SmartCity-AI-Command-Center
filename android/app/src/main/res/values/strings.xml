@@ -1,4 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Pothole Detector</string>
+    <string name="app_name">SmartCity</string>
+    <string name="brand_tagline">SMARTCITY</string>
+    <string name="brand_department">SMARTCITY CIVIC OPERATIONS</string>
+    <string name="worker_dashboard_badge">SMARTCITY FIELD CREW</string>
+    <string name="auth_subtitle">Report civic hazards &amp; waste and track your submissions</string>
+    <string name="signup_subtitle">Fill in your details to report potholes and waste complaints</string>
+    <string name="home_subtitle">Capture a photo after GPS is locked for AI complaint detection.</string>
+    <string name="worker_jobs_empty_subtitle">The admin will assign you complaints soon.</string>
+    <string name="settings_about_heading">About SmartCity</string>
+    <string name="settings_about_title">SmartCity</string>
+    <string name="settings_about_desc">Civic AI Complaint Management — Pothole Detection &amp; Waste Classification</string>
+    <string name="notification_channel_name">SmartCity Alerts</string>
+    <string name="notification_channel_desc">Notifications for SmartCity complaints, assignments, and updates</string>
+    <string name="notification_fallback_title">SmartCity update</string>
+    <string name="worker_duty_content">Waiting for assigned SmartCity complaints</string>
+    <string name="chatbot_title">SmartCity AI Assistant</string>
+    <string name="chatbot_entry_cta">SmartCity AI Assistant</string>
+    <string name="chatbot_entry_subtitle">Ask about complaints, status, or guidance (EN / हिं / मर)</string>
+    <string name="chatbot_citizen_badge">Citizen Support • EN / हिं / मर</string>
+    <string name="chatbot_worker_badge">Field Crew Support • EN / हिं / मर</string>
+    <string name="chatbot_disclaimer">AI-generated guidance — verify status &amp; safety steps. Messages and minimal complaint context are processed by Groq AI.</string>
+    <string name="chatbot_thinking">SmartCity AI Assistant is thinking…</string>
+    <string name="chatbot_clear">Clear</string>
+    <string name="chatbot_send">Send</string>
+    <string name="chatbot_input_hint">Ask in English, हिन्दी, or मराठी…</string>
+    <string name="chatbot_empty_error">Please enter a message before sending.</string>
 </resources>

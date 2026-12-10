@@ -120,6 +120,41 @@ public interface ApiService {
             @Part("longitude") RequestBody longitude
     );
 
+    @Multipart
+    @POST("api/v1/reports/check-duplicate")
+    Call<DuplicateCheckResponse> checkDuplicateWithType(
+            @Part MultipartBody.Part image,
+            @Part("latitude")       RequestBody latitude,
+            @Part("longitude")      RequestBody longitude,
+            @Part("complaint_type") RequestBody complaintType
+    );
+
+    // ── Waste classification inference (no complaint created) ─────────────────
+    @Multipart
+    @POST("api/v1/waste/predict")
+    Call<WastePredictResponse> predictWaste(
+            @Part MultipartBody.Part image
+    );
+
+    // ── Submit waste complaint ────────────────────────────────────────────────
+    @Multipart
+    @POST("api/v1/reports/")
+    Call<ReportResponse> submitWasteReport(
+            @Header("Authorization")           String bearerToken,
+            @Part                              MultipartBody.Part image,
+            @Part("latitude")                  RequestBody latitude,
+            @Part("longitude")                 RequestBody longitude,
+            @Part("address")                   RequestBody address,
+            @Part("complaint_type")            RequestBody complaintType,
+            @Part("waste_category")            RequestBody wasteCategory,
+            @Part("waste_confidence")          RequestBody wasteConfidence,
+            @Part("waste_probabilities")       RequestBody wasteProbabilities,
+            @Part("waste_manual_override")     RequestBody wasteManualOverride,
+            @Part("model_version")             RequestBody modelVersion,
+            @Part("inference_time_ms")         RequestBody inferenceTimeMs,
+            @Part("user_confirmed_submission") RequestBody userConfirmed
+    );
+
     // ── Submit new report ─────────────────────────────────────────────────────
     @Multipart
     @POST("api/v1/reports/")
@@ -259,6 +294,13 @@ public interface ApiService {
             @Part("pixels_per_cm") RequestBody pixelsPerCm,
             @Part("depth_reference_cm") RequestBody depthReferenceCm,
             @Part("depth_reference_px") RequestBody depthReferencePx
+    );
+
+    // ── SmartCity AI Assistant (Groq Chatbot) ─────────────────────────────────
+    @POST("api/v1/chatbot/chat")
+    Call<ChatResponse> chatWithAssistant(
+            @Header("Authorization") String bearerToken,
+            @Body ChatRequest request
     );
 
     // ── Health check ──────────────────────────────────────────────────────────

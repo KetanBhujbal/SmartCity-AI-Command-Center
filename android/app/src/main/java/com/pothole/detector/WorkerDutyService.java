@@ -90,14 +90,14 @@ public class WorkerDutyService extends Service {
                     "Worker duty",
                     NotificationManager.IMPORTANCE_LOW
             );
-            channel.setDescription("Keeps assignment alerts connected while you use other apps");
+            channel.setDescription("Keeps SmartCity assignment alerts connected while you use other apps");
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) manager.createNotificationChannel(channel);
         }
         return new NotificationCompat.Builder(this, ONGOING_CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
                 .setContentTitle("On duty")
-                .setContentText("Waiting for assigned potholes")
+                .setContentText(getString(R.string.worker_duty_content))
                 .setOngoing(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build();

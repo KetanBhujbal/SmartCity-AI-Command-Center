@@ -18,7 +18,14 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy import String, case, cast, func, or_
 
-from app.models.pothole_report import PotholeReport, ReportStatus, SeverityLevel, PriorityLevel, DuplicateStatus
+from app.models.pothole_report import (
+    PotholeReport,
+    ReportStatus,
+    SeverityLevel,
+    PriorityLevel,
+    DuplicateStatus,
+    ComplaintType,
+)
 from app.models.detection_result import DetectionResult
 from app.models.status_history import StatusHistory
 from app.schemas.pothole_report import ReportCreate, StatusUpdate
@@ -27,10 +34,18 @@ from app.services.severity_service import (
     calculate_severity,
     calculate_priority,
 )
+from app.services.waste_inference import WASTE_CLASSES
 from app.utils.storage import delete_image
 import app.services.notification_service as ns
 
 log = logging.getLogger(__name__)
+
+_WASTE_SEVERITY_MAP: dict[str, tuple[SeverityLevel, PriorityLevel]] = {
+    "Hazardous":      (SeverityLevel.high,   PriorityLevel.high),
+    "Non-Recyclable": (SeverityLevel.medium, PriorityLevel.medium),
+    "Organic":        (SeverityLevel.low,    PriorityLevel.low),
+    "Recyclable":     (SeverityLevel.low,    PriorityLevel.low),
+}
 
 
 # ── Create ────────────────────────────────────────────────────────────────────
@@ -59,11 +74,27 @@ def create_report(
     4. Persist PotholeReport (with duplicate fields)
     5. Archive DetectionResult (raw YOLO JSON)
     """
-    area_ratio = calculate_area_ratio(
-        data.bbox_width, data.bbox_height, image_width, image_height
-    )
-    severity = calculate_severity(area_ratio)
-    priority = calculate_priority(severity, data.confidence, area_ratio)
+    is_waste = data.complaint_type == ComplaintType.WASTE
+    if is_waste:
+        area_ratio = 0.0
+        severity, priority = _WASTE_SEVERITY_MAP.get(
+            data.waste_category or "",
+            (SeverityLevel.medium, PriorityLevel.medium),
+        )
+        effective_confidence = (
+            data.waste_confidence
+            if data.waste_confidence is not None
+            else data.confidence
+        )
+        default_model = data.model_version or "waste_mobilenetv2_h5"
+    else:
+        area_ratio = calculate_area_ratio(
+            data.bbox_width, data.bbox_height, image_width, image_height
+        )
+        severity = calculate_severity(area_ratio)
+        priority = calculate_priority(severity, data.confidence, area_ratio)
+        effective_confidence = data.confidence
+        default_model = data.model_version or "yolov8n"
 
     now = datetime.now(timezone.utc)
     report = PotholeReport(
@@ -72,11 +103,11 @@ def create_report(
         latitude=data.latitude,
         longitude=data.longitude,
         address=data.address,
-        confidence=data.confidence,
-        bbox_x=data.bbox_x,
-        bbox_y=data.bbox_y,
-        bbox_width=data.bbox_width,
-        bbox_height=data.bbox_height,
+        confidence=effective_confidence,
+        bbox_x=0.0 if is_waste else data.bbox_x,
+        bbox_y=0.0 if is_waste else data.bbox_y,
+        bbox_width=0.0 if is_waste else data.bbox_width,
+        bbox_height=0.0 if is_waste else data.bbox_height,
         image_width=image_width,
         image_height=image_height,
         pothole_area_ratio=area_ratio,
@@ -93,6 +124,12 @@ def create_report(
         duplicate_distance_meters=duplicate_distance_meters,
         duplicate_check_performed=duplicate_check_performed,
         user_confirmed_submission=data.user_confirmed_submission,
+        # Waste classification metadata
+        complaint_type=data.complaint_type.value,
+        waste_category=data.waste_category if is_waste else None,
+        waste_confidence=data.waste_confidence if is_waste else None,
+        waste_probabilities=data.waste_probabilities if is_waste else None,
+        waste_manual_override=bool(data.waste_manual_override) if is_waste else False,
     )
     db.add(report)
     db.flush()  # flush to get report.id before DetectionResult insert
@@ -100,7 +137,7 @@ def create_report(
     # Archive raw AI output (optional)
     det = DetectionResult(
         report_id=report.id,
-        model_version=data.model_version or "yolov8n",
+        model_version=default_model,
         raw_detections=data.raw_detections,
         inference_time_ms=data.inference_time_ms,
     )
@@ -118,6 +155,8 @@ def create_report(
                 complaint_id=report.id,
                 severity=report.severity.value,
                 address=report.address,
+                complaint_type=report.complaint_type,
+                waste_category=report.waste_category,
             )
         # Notify admin of new complaint
         from app.models.user import User, UserRole
@@ -129,6 +168,8 @@ def create_report(
                 complaint_id=report.id,
                 severity=report.severity.value,
                 priority=report.priority.value,
+                complaint_type=report.complaint_type,
+                waste_category=report.waste_category,
             )
     except Exception as exc:
         log.warning("Notification dispatch failed in create_report: %s", exc)
@@ -414,12 +455,14 @@ def get_reports(
     severity: Optional[str] = None,
     status: Optional[str] = None,
     priority: Optional[str] = None,
+    complaint_type: Optional[str] = None,
+    waste_category: Optional[str] = None,
     search: Optional[str] = None,
     sort: str = "latest",
     page: int = 1,
     page_size: int = 20,
 ) -> tuple[int, list[PotholeReport]]:
-    """Paginated list with optional severity/status/priority filters."""
+    """Paginated list with optional severity/status/priority/type/waste filters."""
     query = db.query(PotholeReport)
 
     if severity:
@@ -432,11 +475,23 @@ def get_reports(
     if priority:
         _validate_enum(priority, ["low", "medium", "high"], "priority")
         query = query.filter(PotholeReport.priority == priority)
+    if complaint_type:
+        ct_upper = complaint_type.strip().upper()
+        _validate_enum(ct_upper, ["POTHOLE", "WASTE", "ALL"], "complaint_type")
+        if ct_upper != "ALL":
+            query = query.filter(PotholeReport.complaint_type == ct_upper)
+    if waste_category:
+        _validate_enum(waste_category, list(WASTE_CLASSES), "waste_category")
+        query = query.filter(
+            PotholeReport.complaint_type == "WASTE",
+            PotholeReport.waste_category == waste_category,
+        )
     if search and search.strip():
         term = f"%{search.strip()}%"
         query = query.filter(or_(
             cast(PotholeReport.id, String).ilike(term),
             func.coalesce(PotholeReport.address, "").ilike(term),
+            func.coalesce(PotholeReport.waste_category, "").ilike(term),
         ))
 
     if sort == "priority":
@@ -474,6 +529,8 @@ def get_map_reports(
     db: Session,
     severity: Optional[str] = None,
     status: Optional[str] = None,
+    complaint_type: Optional[str] = None,
+    waste_category: Optional[str] = None,
     limit: int = 2000,
 ) -> list[PotholeReport]:
     """Return lightweight rows for map rendering (max 2000)."""
@@ -482,6 +539,17 @@ def get_map_reports(
         query = query.filter(PotholeReport.severity == severity)
     if status:
         query = query.filter(PotholeReport.status == status)
+    if complaint_type:
+        ct_upper = complaint_type.strip().upper()
+        _validate_enum(ct_upper, ["POTHOLE", "WASTE", "ALL"], "complaint_type")
+        if ct_upper != "ALL":
+            query = query.filter(PotholeReport.complaint_type == ct_upper)
+    if waste_category:
+        _validate_enum(waste_category, list(WASTE_CLASSES), "waste_category")
+        query = query.filter(
+            PotholeReport.complaint_type == "WASTE",
+            PotholeReport.waste_category == waste_category,
+        )
     return query.order_by(PotholeReport.created_at.desc()).limit(limit).all()
 
 
@@ -527,6 +595,8 @@ def update_report_status(
                 db,
                 user_id=report.user_id,
                 complaint_id=report.id,
+                complaint_type=report.complaint_type,
+                waste_category=report.waste_category,
             )
     except Exception as exc:
         log.warning("Notification dispatch failed in update_report_status: %s", exc)
@@ -588,12 +658,45 @@ def confirm_duplicate(
 
 # ── Analytics ─────────────────────────────────────────────────────────────────
 
-def get_analytics_summary(db: Session) -> dict:
-    """Count reports by severity, priority, and status for dashboard widgets."""
-    total = db.query(func.count(PotholeReport.id)).scalar() or 0
+def get_analytics_summary(db: Session, complaint_type: str = "POTHOLE") -> dict:
+    """
+    Count reports by severity, priority, and status for dashboard widgets.
+    Defaults to complaint_type='POTHOLE' so waste complaints never inflate
+    pothole severity/status analytics, while also exposing waste breakdowns.
+    """
+    scope = (complaint_type or "POTHOLE").strip().upper()
+    base = db.query(func.count(PotholeReport.id))
+    if scope != "ALL":
+        base = base.filter(PotholeReport.complaint_type == scope)
+    total = base.scalar() or 0
 
     def _count(field, value) -> int:
-        return db.query(func.count(PotholeReport.id)).filter(field == value).scalar() or 0
+        q = db.query(func.count(PotholeReport.id)).filter(field == value)
+        if scope != "ALL":
+            q = q.filter(PotholeReport.complaint_type == scope)
+        return q.scalar() or 0
+
+    pothole_total = (
+        db.query(func.count(PotholeReport.id))
+        .filter(PotholeReport.complaint_type == "POTHOLE")
+        .scalar() or 0
+    )
+    waste_total = (
+        db.query(func.count(PotholeReport.id))
+        .filter(PotholeReport.complaint_type == "WASTE")
+        .scalar() or 0
+    )
+    by_waste_category = {
+        cat: (
+            db.query(func.count(PotholeReport.id))
+            .filter(
+                PotholeReport.complaint_type == "WASTE",
+                PotholeReport.waste_category == cat,
+            )
+            .scalar() or 0
+        )
+        for cat in WASTE_CLASSES
+    }
 
     return {
         "total": total,
@@ -614,6 +717,14 @@ def get_analytics_summary(db: Session) -> dict:
             "in_progress":         _count(PotholeReport.status, ReportStatus.in_progress),
             "completed_by_worker": _count(PotholeReport.status, ReportStatus.completed_by_worker),
             "resolved":            _count(PotholeReport.status, ReportStatus.resolved),
+        },
+        "by_complaint_type": {
+            "POTHOLE": pothole_total,
+            "WASTE": waste_total,
+        },
+        "waste": {
+            "total": waste_total,
+            "by_category": by_waste_category,
         },
         "workers": _get_worker_summary(db),
     }

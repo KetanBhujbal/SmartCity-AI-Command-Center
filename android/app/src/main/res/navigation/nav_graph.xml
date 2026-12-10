@@ -15,6 +15,10 @@
             app:destination="@id/nav_two_view"
             app:enterAnim="@android:anim/fade_in"
             app:exitAnim="@android:anim/fade_out"/>
+        <action android:id="@+id/action_home_to_chatbot"
+            app:destination="@id/nav_chatbot"
+            app:enterAnim="@android:anim/fade_in"
+            app:exitAnim="@android:anim/fade_out"/>
     </fragment>
 
     <fragment android:id="@+id/nav_camera"
@@ -22,6 +26,10 @@
         android:label="Camera">
         <action android:id="@+id/action_camera_to_detect"
             app:destination="@id/nav_detect"/>
+        <action android:id="@+id/action_camera_to_complaint_type"
+            app:destination="@id/nav_complaint_type"
+            app:enterAnim="@android:anim/fade_in"
+            app:exitAnim="@android:anim/fade_out"/>
     </fragment>
 
     <fragment android:id="@+id/nav_gallery"
@@ -29,7 +37,28 @@
         android:label="Gallery">
         <action android:id="@+id/action_gallery_to_detect"
             app:destination="@id/nav_detect"/>
+        <action android:id="@+id/action_gallery_to_complaint_type"
+            app:destination="@id/nav_complaint_type"
+            app:enterAnim="@android:anim/fade_in"
+            app:exitAnim="@android:anim/fade_out"/>
     </fragment>
+
+    <fragment android:id="@+id/nav_complaint_type"
+        android:name="com.pothole.detector.ui.fragments.ComplaintTypeFragment"
+        android:label="Complaint Type">
+        <action android:id="@+id/action_complaint_type_to_detect"
+            app:destination="@id/nav_detect"/>
+        <action android:id="@+id/action_complaint_type_to_waste_result"
+            app:destination="@id/nav_waste_result"
+            app:popUpTo="@id/nav_home"
+            app:popUpToInclusive="false"
+            app:enterAnim="@android:anim/fade_in"
+            app:exitAnim="@android:anim/fade_out"/>
+    </fragment>
+
+    <fragment android:id="@+id/nav_waste_result"
+        android:name="com.pothole.detector.ui.fragments.WasteResultFragment"
+        android:label="Waste Classification"/>
 
     <fragment android:id="@+id/nav_detect"
         android:name="com.pothole.detector.ui.fragments.DetectFragment"
@@ -117,5 +146,9 @@
     <fragment android:id="@+id/nav_two_view_result"
         android:name="com.pothole.detector.ui.fragments.TwoViewResultFragment"
         android:label="Assessment Result"/>
+
+    <fragment android:id="@+id/nav_chatbot"
+        android:name="com.pothole.detector.ui.chatbot.ChatbotFragment"
+        android:label="SmartCity AI Assistant"/>
 
 </navigation>

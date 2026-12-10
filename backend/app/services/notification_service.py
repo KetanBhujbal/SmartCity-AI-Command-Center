@@ -568,6 +568,15 @@ def _short_id(complaint_id: uuid.UUID) -> str:
     return f"PTH-{str(complaint_id)[:8].upper()}"
 
 
+def _complaint_label(complaint_type: str = "POTHOLE", waste_category: Optional[str] = None) -> tuple[str, str]:
+    """Return (TitlePrefix, lowercase descriptor) tailored to complaint domain."""
+    is_waste = (complaint_type or "POTHOLE").strip().upper() == "WASTE"
+    if is_waste:
+        cat = f" ({waste_category})" if waste_category else ""
+        return "Waste", f"waste complaint{cat}"
+    return "Pothole", "pothole complaint"
+
+
 # ── User: Complaint submitted ─────────────────────────────────────────────────
 
 def notify_complaint_submitted(
@@ -576,16 +585,22 @@ def notify_complaint_submitted(
     complaint_id: uuid.UUID,
     severity: str,
     address: Optional[str] = None,
+    complaint_type: str = "POTHOLE",
+    waste_category: Optional[str] = None,
 ) -> None:
     short = _short_id(complaint_id)
+    title_prefix, desc = _complaint_label(complaint_type, waste_category)
+    meta = {"severity": severity, "address": address, "complaint_type": complaint_type}
+    if waste_category:
+        meta["waste_category"] = waste_category
     dispatch(
         db,
         notification_type=NotificationType.USER_COMPLAINT_SUBMITTED,
-        title="Pothole Report Submitted",
-        message=f"Your pothole complaint #{short} has been submitted successfully.",
+        title=f"{title_prefix} Report Submitted",
+        message=f"Your {desc} #{short} has been submitted successfully.",
         recipient_user_id=user_id,
         complaint_id=complaint_id,
-        metadata={"severity": severity, "address": address},
+        metadata=meta,
     )
 
 
@@ -595,13 +610,16 @@ def notify_complaint_verified(
     db: Session,
     user_id: uuid.UUID,
     complaint_id: uuid.UUID,
+    complaint_type: str = "POTHOLE",
+    waste_category: Optional[str] = None,
 ) -> None:
     short = _short_id(complaint_id)
+    _, desc = _complaint_label(complaint_type, waste_category)
     dispatch(
         db,
         notification_type=NotificationType.USER_COMPLAINT_VERIFIED,
         title="Complaint Verified",
-        message=f"Your pothole complaint #{short} has been verified and is ready for worker assignment.",
+        message=f"Your {desc} #{short} has been verified and is ready for worker assignment.",
         recipient_user_id=user_id,
         complaint_id=complaint_id,
     )
@@ -615,17 +633,20 @@ def notify_user_worker_assigned(
     complaint_id: uuid.UUID,
     assignment_id: uuid.UUID,
     worker_name: str,
+    complaint_type: str = "POTHOLE",
+    waste_category: Optional[str] = None,
 ) -> None:
     short = _short_id(complaint_id)
+    _, desc = _complaint_label(complaint_type, waste_category)
     dispatch(
         db,
         notification_type=NotificationType.USER_WORKER_ASSIGNED,
         title="Worker Assigned",
-        message=f"A worker has been assigned to your pothole complaint #{short}.",
+        message=f"A worker has been assigned to your {desc} #{short}.",
         recipient_user_id=user_id,
         complaint_id=complaint_id,
         assignment_id=assignment_id,
-        metadata={"worker_name": worker_name},
+        metadata={"worker_name": worker_name, "complaint_type": complaint_type},
     )
 
 
@@ -656,13 +677,17 @@ def notify_user_repair_completed(
     user_id: uuid.UUID,
     complaint_id: uuid.UUID,
     assignment_id: uuid.UUID,
+    complaint_type: str = "POTHOLE",
+    waste_category: Optional[str] = None,
 ) -> None:
     short = _short_id(complaint_id)
+    _, desc = _complaint_label(complaint_type, waste_category)
+    is_waste = (complaint_type or "").strip().upper() == "WASTE"
     dispatch(
         db,
         notification_type=NotificationType.USER_REPAIR_COMPLETED,
-        title="Repair Completed",
-        message=f"Repair work for complaint #{short} has been completed and is awaiting verification.",
+        title="Task Completed" if is_waste else "Repair Completed",
+        message=f"Work on your {desc} #{short} has been completed and is awaiting verification.",
         recipient_user_id=user_id,
         complaint_id=complaint_id,
         assignment_id=assignment_id,
@@ -676,13 +701,16 @@ def notify_user_complaint_resolved(
     user_id: uuid.UUID,
     complaint_id: uuid.UUID,
     assignment_id: uuid.UUID,
+    complaint_type: str = "POTHOLE",
+    waste_category: Optional[str] = None,
 ) -> None:
     short = _short_id(complaint_id)
+    _, desc = _complaint_label(complaint_type, waste_category)
     dispatch(
         db,
         notification_type=NotificationType.USER_COMPLAINT_RESOLVED,
         title="Complaint Resolved",
-        message=f"Your pothole complaint #{short} has been resolved successfully.",
+        message=f"Your {desc} #{short} has been resolved successfully.",
         recipient_user_id=user_id,
         complaint_id=complaint_id,
         assignment_id=assignment_id,
@@ -724,17 +752,32 @@ def notify_worker_new_assignment(
     severity: str,
     priority: str,
     address: Optional[str] = None,
+    complaint_type: str = "POTHOLE",
+    waste_category: Optional[str] = None,
 ) -> None:
     short = _short_id(complaint_id)
+    title_prefix, _ = _complaint_label(complaint_type, waste_category)
+    category_note = f" Waste: {waste_category}." if waste_category else ""
+    meta = {
+        "severity": severity,
+        "priority": priority,
+        "address": address,
+        "complaint_type": complaint_type,
+    }
+    if waste_category:
+        meta["waste_category"] = waste_category
     dispatch(
         db,
         notification_type=NotificationType.WORKER_NEW_ASSIGNMENT,
-        title="New Pothole Assigned",
-        message=f"You have been assigned complaint #{short}. Severity: {severity.upper()}, Priority: {priority.upper()}.",
+        title=f"New {title_prefix} Assigned",
+        message=(
+            f"You have been assigned complaint #{short}.{category_note} "
+            f"Severity: {severity.upper()}, Priority: {priority.upper()}."
+        ),
         recipient_worker_id=worker_id,
         complaint_id=complaint_id,
         assignment_id=assignment_id,
-        metadata={"severity": severity, "priority": priority, "address": address},
+        metadata=meta,
     )
 
 
@@ -791,16 +834,29 @@ def notify_admin_new_complaint(
     complaint_id: uuid.UUID,
     severity: str,
     priority: str,
+    complaint_type: str = "POTHOLE",
+    waste_category: Optional[str] = None,
 ) -> None:
     short = _short_id(complaint_id)
+    title_prefix, desc = _complaint_label(complaint_type, waste_category)
+    meta = {
+        "severity": severity,
+        "priority": priority,
+        "complaint_type": complaint_type,
+    }
+    if waste_category:
+        meta["waste_category"] = waste_category
     dispatch(
         db,
         notification_type=NotificationType.ADMIN_NEW_COMPLAINT,
-        title="New Pothole Complaint",
-        message=f"New complaint #{short} submitted. Severity: {severity.upper()}, Priority: {priority.upper()}.",
+        title=f"New {title_prefix} Complaint",
+        message=(
+            f"New {desc} #{short} submitted. "
+            f"Severity: {severity.upper()}, Priority: {priority.upper()}."
+        ),
         recipient_user_id=admin_user_id,
         complaint_id=complaint_id,
-        metadata={"severity": severity, "priority": priority},
+        metadata=meta,
     )
     sev = (severity or "").lower()
     pri = (priority or "").lower()

@@ -89,6 +89,19 @@ class Settings(BaseSettings):
     # When comparing a new top-view to an existing single-view image
     dual_dup_cross_view_threshold: float = 70.0
 
+    # Waste classification model settings
+    waste_model_path: str = ""
+    waste_confidence_threshold: float = 0.60
+
+    # SmartCity AI Assistant (Groq LLM)
+    groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-120b"
+    groq_timeout_seconds: float = 20.0
+    chatbot_rate_limit_requests: int = 20
+    chatbot_rate_limit_window_seconds: int = 60
+    chatbot_max_message_chars: int = 1000
+    chatbot_max_history_turns: int = 10
+    chatbot_max_context_records: int = 15
 
     class Config:
         env_file = ".env"

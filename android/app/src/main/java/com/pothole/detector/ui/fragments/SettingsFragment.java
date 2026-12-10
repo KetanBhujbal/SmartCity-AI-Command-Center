@@ -74,7 +74,7 @@ public class SettingsFragment extends Fragment {
         binding.btnReset.setOnClickListener(__ -> {
             apiConfig.resetToDefault();
             binding.etBaseUrl.setText(apiConfig.getBaseUrl());
-            binding.tvConnectionStatus.setText("Reset to emulator default.");
+            binding.tvConnectionStatus.setText("Reset to default: " + apiConfig.getBaseUrl());
         });
 
         // Test connection button

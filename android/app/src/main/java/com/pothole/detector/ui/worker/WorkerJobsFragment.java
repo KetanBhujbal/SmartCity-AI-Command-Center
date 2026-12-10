@@ -157,9 +157,24 @@ public class WorkerJobsFragment extends Fragment {
                         : "—");
                 b.tvItemAddress.setText(address);
 
-                // Severity badge
-                String severity = a.report != null ? a.report.severity : "—";
-                b.tvItemSeverity.setText(severity.toUpperCase());
+                // Complaint type & Severity / Waste category badge
+                boolean isWaste = a.report != null && "WASTE".equalsIgnoreCase(a.report.complaintType);
+                if (isWaste) {
+                    b.tvItemType.setVisibility(View.VISIBLE);
+                    b.tvItemType.setText("WASTE");
+                    String cat = a.report.wasteCategory != null && !a.report.wasteCategory.isEmpty()
+                            ? a.report.wasteCategory : "Waste";
+                    Double conf = a.report.wasteConfidence != null
+                            ? a.report.wasteConfidence : a.report.confidence;
+                    String confTxt = (conf != null && conf > 0)
+                            ? String.format(java.util.Locale.US, " · %.0f%%", conf * 100.0)
+                            : "";
+                    b.tvItemSeverity.setText(cat.toUpperCase(java.util.Locale.US) + confTxt);
+                } else {
+                    b.tvItemType.setVisibility(View.GONE);
+                    String severity = a.report != null && a.report.severity != null ? a.report.severity : "—";
+                    b.tvItemSeverity.setText(severity.toUpperCase(java.util.Locale.US));
+                }
 
                 // Date
                 String date = a.assignedAt != null

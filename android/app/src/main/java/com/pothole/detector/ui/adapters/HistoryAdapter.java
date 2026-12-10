@@ -32,25 +32,57 @@ public class HistoryAdapter extends ListAdapter<DetectionEntity, HistoryAdapter.
     @Override
     public void onBindViewHolder(@NonNull VH vh, int pos) {
         DetectionEntity e = getItem(pos);
-        vh.b.tvSeverity.setText(e.severity);
-        vh.b.tvConfidence.setText(String.format(Locale.US, "%.0f%%", e.confidence * 100));
+        boolean isWaste = "WASTE".equalsIgnoreCase(e.complaintType);
+
+        if (isWaste) {
+            vh.b.tvTypeBadge.setVisibility(View.VISIBLE);
+            vh.b.tvTypeBadge.setText("WASTE");
+            String cat = e.wasteCategory != null && !e.wasteCategory.isEmpty()
+                    ? e.wasteCategory : "Waste";
+            vh.b.tvSeverity.setText(cat);
+            vh.b.tvSeverity.setTextColor(colorForWasteCategory(cat));
+
+            float conf = e.wasteConfidence != null ? e.wasteConfidence : e.confidence;
+            vh.b.tvConfidence.setText(conf > 0f
+                    ? String.format(Locale.US, "%.0f%%", conf * 100f)
+                    : "—");
+            vh.b.tvPriority.setText(e.isManualWasteSelection
+                    ? "Manually selected"
+                    : "AI classified");
+        } else {
+            vh.b.tvTypeBadge.setVisibility(View.GONE);
+            vh.b.tvSeverity.setText(e.severity);
+            vh.b.tvConfidence.setText(String.format(Locale.US, "%.0f%%", e.confidence * 100));
+            vh.b.tvPriority.setText(e.priority);
+
+            int color;
+            switch (e.severity != null ? e.severity : "") {
+                case "HIGH":   color = 0xFFEF4444; break;
+                case "MEDIUM": color = 0xFFF59E0B; break;
+                default:       color = 0xFF22C55E; break;
+            }
+            vh.b.tvSeverity.setTextColor(color);
+        }
+
         vh.b.tvDate.setText(SDF.format(new Date(e.timestamp)));
         vh.b.tvLocation.setText(String.format(Locale.US, "%.4f, %.4f", e.latitude, e.longitude));
-        vh.b.tvPriority.setText(e.priority);
 
         Glide.with(vh.itemView)
                 .load(e.imageUri)
                 .centerCrop()
                 .into(vh.b.imgThumb);
 
-        int color;
-        switch (e.severity) {
-            case "HIGH":   color = 0xFFEF4444; break;
-            case "MEDIUM": color = 0xFFF59E0B; break;
-            default:       color = 0xFF22C55E; break;
-        }
-        vh.b.tvSeverity.setTextColor(color);
         vh.itemView.setOnClickListener(x -> listener.onItemClick(e));
+    }
+
+    private static int colorForWasteCategory(String cat) {
+        switch (cat) {
+            case "Hazardous":      return 0xFFDC2626;
+            case "Non-Recyclable": return 0xFFB45309;
+            case "Organic":        return 0xFF15803D;
+            case "Recyclable":     return 0xFF1D4ED8;
+            default:               return 0xFF475569;
+        }
     }
 
     static class VH extends RecyclerView.ViewHolder {
@@ -65,7 +97,9 @@ public class HistoryAdapter extends ListAdapter<DetectionEntity, HistoryAdapter.
                 }
                 @Override public boolean areContentsTheSame(@NonNull DetectionEntity a, @NonNull DetectionEntity b) {
                     return a.submittedToServer == b.submittedToServer
-                            && a.confidence == b.confidence;
+                            && a.confidence == b.confidence
+                            && java.util.Objects.equals(a.complaintType, b.complaintType)
+                            && java.util.Objects.equals(a.wasteCategory, b.wasteCategory);
                 }
             };
 }

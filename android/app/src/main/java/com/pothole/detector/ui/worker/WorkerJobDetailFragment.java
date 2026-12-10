@@ -134,13 +134,32 @@ public class WorkerJobDetailFragment extends Fragment {
                     : String.format("📍 %.5f, %.5f", report.latitude, report.longitude);
             binding.tvDetailAddress.setText(addr);
 
+            boolean isWaste = "WASTE".equalsIgnoreCase(report.complaintType);
+            if (isWaste) {
+                binding.tvDetailHeading.setText("🗑 Waste Complaint Details");
+                binding.tvDetailComplaintType.setVisibility(View.VISIBLE);
+                binding.tvDetailComplaintType.setText("WASTE");
+                binding.tvDetailWasteCategory.setVisibility(View.VISIBLE);
+                binding.tvDetailWasteCategory.setText("Category: "
+                        + (report.wasteCategory != null && !report.wasteCategory.isEmpty()
+                        ? report.wasteCategory : "Unknown"));
+            } else {
+                binding.tvDetailHeading.setText("📄 Complaint Details");
+                binding.tvDetailComplaintType.setVisibility(View.GONE);
+                binding.tvDetailWasteCategory.setVisibility(View.GONE);
+            }
+
             // Severity & Priority
-            binding.tvDetailSeverity.setText("Severity: " + report.severity.toUpperCase());
-            binding.tvDetailPriority.setText("Priority: " + report.priority.toUpperCase());
+            String sev = report.severity != null ? report.severity.toUpperCase() : "—";
+            String pri = report.priority != null ? report.priority.toUpperCase() : "—";
+            binding.tvDetailSeverity.setText("Severity: " + sev);
+            binding.tvDetailPriority.setText("Priority: " + pri);
 
             // Confidence
+            double conf = (isWaste && report.wasteConfidence != null)
+                    ? report.wasteConfidence : report.confidence;
             binding.tvDetailConfidence.setText(
-                    String.format("AI Confidence: %.1f%%", report.confidence * 100));
+                    String.format("AI Confidence: %.1f%%", conf * 100));
 
             // Google Maps button
             double lat = report.latitude, lng = report.longitude;

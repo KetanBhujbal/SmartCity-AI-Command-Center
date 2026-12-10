@@ -130,15 +130,21 @@ public class MapFragment extends Fragment {
                 if (rep.detectedAt != null && rep.detectedAt.length() >= 10) {
                     when = rep.detectedAt.substring(0, 10);
                 }
+                boolean isWaste = "WASTE".equalsIgnoreCase(rep.complaintType);
                 String label = rep.severity == null ? "LOW" : rep.severity.toUpperCase(Locale.US);
+                String displayLabel = isWaste
+                        ? "Waste: " + (rep.wasteCategory != null ? rep.wasteCategory : "Unknown")
+                        : label + " severity";
+                float displayConf = (isWaste && rep.wasteConfidence != null)
+                        ? rep.wasteConfidence : rep.confidence;
                 JSONObject o = new JSONObject();
                 o.put("id", rep.id);
                 o.put("lat", rep.latitude);
                 o.put("lng", rep.longitude);
                 o.put("severity", rep.severity == null ? "low" : rep.severity.toLowerCase(Locale.US));
-                o.put("label", label + " severity");
+                o.put("label", displayLabel);
                 o.put("snippet", String.format(Locale.US, "Confidence: %.0f%%%s",
-                        rep.confidence * 100, when.isEmpty() ? "" : " · " + when));
+                        displayConf * 100, when.isEmpty() ? "" : " · " + when));
                 arr.put(o);
             }
             pendingMarkers = arr.toString();

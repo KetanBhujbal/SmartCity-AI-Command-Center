@@ -45,6 +45,15 @@ public class AssignmentResponse {
         @SerializedName("id")
         public String id;
 
+        @SerializedName("complaint_type")
+        public String complaintType;
+
+        @SerializedName("waste_category")
+        public String wasteCategory;
+
+        @SerializedName("waste_confidence")
+        public Double wasteConfidence;
+
         @SerializedName("image_url")
         public String imageUrl;
 

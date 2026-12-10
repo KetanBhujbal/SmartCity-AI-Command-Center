@@ -1,7 +1,8 @@
 """
 Analytics router — dashboard summary and area grouping.
 """
-from fastapi import APIRouter, Depends
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func, extract
 
@@ -15,17 +16,32 @@ from app.utils.security import require_admin
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
 
+def _normalize_analytics_type(complaint_type: Optional[str]) -> str:
+    val = (complaint_type or "POTHOLE").strip().upper()
+    if val not in ("POTHOLE", "WASTE", "ALL"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="complaint_type must be POTHOLE, WASTE, or ALL",
+        )
+    return val
+
+
 @router.get("/summary")
 def summary(
+    complaint_type: Optional[str] = Query(
+        "POTHOLE",
+        description="Scope main counts to POTHOLE (default), WASTE, or ALL",
+    ),
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ):
     """
-    Dashboard summary — counts by severity, priority, status, and real-time presence.
-    Used by the admin dashboard widget row.
-    Presence data (users_online, workers_online, etc.) comes from actual backend state.
+    Dashboard summary — counts by severity, priority, status, waste breakdown,
+    and real-time presence. Default main totals remain scoped to POTHOLE so
+    waste complaints do not distort pothole metrics.
     """
-    data = get_analytics_summary(db)
+    scope = _normalize_analytics_type(complaint_type)
+    data = get_analytics_summary(db, complaint_type=scope)
     # Merge real-time presence summary
     data.update(get_presence_summary(db))
     return data
@@ -34,19 +50,25 @@ def summary(
 @router.get("/recent")
 def recent_reports(
     limit: int = 10,
+    complaint_type: Optional[str] = Query(
+        "POTHOLE",
+        description="Filter by POTHOLE (default), WASTE, or ALL",
+    ),
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ):
     """Return the N most recent reports for the dashboard recent-activity feed."""
-    reports = (
-        db.query(PotholeReport)
-        .order_by(PotholeReport.created_at.desc())
-        .limit(limit)
-        .all()
-    )
+    scope = _normalize_analytics_type(complaint_type)
+    query = db.query(PotholeReport)
+    if scope != "ALL":
+        query = query.filter(PotholeReport.complaint_type == scope)
+    reports = query.order_by(PotholeReport.created_at.desc()).limit(limit).all()
     return [
         {
             "id": str(r.id),
+            "complaint_type": r.complaint_type or "POTHOLE",
+            "waste_category": r.waste_category,
+            "waste_confidence": r.waste_confidence,
             "severity": r.severity.value,
             "priority": r.priority.value,
             "status": r.status.value,
@@ -62,20 +84,23 @@ def recent_reports(
 
 @router.get("/by-month")
 def by_month(
+    complaint_type: Optional[str] = Query(
+        "POTHOLE",
+        description="Filter by POTHOLE (default), WASTE, or ALL",
+    ),
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ):
-    """Monthly pothole report counts — useful for trend charts."""
-    rows = (
-        db.query(
-            extract("year", PotholeReport.created_at).label("year"),
-            extract("month", PotholeReport.created_at).label("month"),
-            func.count(PotholeReport.id).label("count"),
-        )
-        .group_by("year", "month")
-        .order_by("year", "month")
-        .all()
+    """Monthly complaint counts — scoped to POTHOLE by default for backward compatibility."""
+    scope = _normalize_analytics_type(complaint_type)
+    query = db.query(
+        extract("year", PotholeReport.created_at).label("year"),
+        extract("month", PotholeReport.created_at).label("month"),
+        func.count(PotholeReport.id).label("count"),
     )
+    if scope != "ALL":
+        query = query.filter(PotholeReport.complaint_type == scope)
+    rows = query.group_by("year", "month").order_by("year", "month").all()
     return [
         {"year": int(r.year), "month": int(r.month), "count": r.count}
         for r in rows

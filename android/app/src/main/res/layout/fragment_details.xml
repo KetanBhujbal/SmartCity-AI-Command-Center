@@ -22,9 +22,43 @@
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:padding="20dp">
 
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="Detection Details" android:textColor="@color/text_primary"
-                    android:textSize="16sp" android:textStyle="bold" android:layout_marginBottom="16dp"/>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="horizontal" android:gravity="center_vertical"
+                    android:layout_marginBottom="16dp">
+                    <TextView android:id="@+id/tv_details_heading"
+                        android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Detection Details" android:textColor="@color/text_primary"
+                        android:textSize="16sp" android:textStyle="bold"/>
+                    <TextView android:id="@+id/tv_type_badge"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:background="@drawable/chip_bg" android:paddingHorizontal="8dp"
+                        android:paddingVertical="3dp" android:text="WASTE"
+                        android:textColor="@color/nav_active" android:textSize="11sp"
+                        android:textStyle="bold" android:visibility="gone"/>
+                </LinearLayout>
+
+                <!-- Waste-specific rows (hidden for pothole reports) -->
+                <LinearLayout android:id="@+id/row_waste_category"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="horizontal" android:layout_marginBottom="12dp"
+                    android:visibility="gone">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_weight="1" android:text="Waste Category" android:textColor="@color/text_secondary"/>
+                    <TextView android:id="@+id/tv_waste_category" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:text="—"
+                        android:textColor="@color/accent_text" android:textStyle="bold"/>
+                </LinearLayout>
+                <LinearLayout android:id="@+id/row_manual_selection"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="horizontal" android:layout_marginBottom="12dp"
+                    android:visibility="gone">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_weight="1" android:text="Classification" android:textColor="@color/text_secondary"/>
+                    <TextView android:id="@+id/tv_manual_selection" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:text="—"
+                        android:textColor="@color/text_primary"/>
+                </LinearLayout>
 
                 <!-- Each stat row -->
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"

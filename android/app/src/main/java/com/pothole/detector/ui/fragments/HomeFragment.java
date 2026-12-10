@@ -70,6 +70,8 @@ public class HomeFragment extends Fragment {
                 Navigation.findNavController(v).navigate(R.id.nav_map));
         binding.btnTwoPhotoReport.setOnClickListener(x ->
                 Navigation.findNavController(v).navigate(R.id.action_home_to_two_view));
+        binding.btnChatbot.setOnClickListener(x ->
+                Navigation.findNavController(v).navigate(R.id.action_home_to_chatbot));
         binding.btnGetLocation.setOnClickListener(x -> requestLocation());
 
         // ── Fetch location on screen open ─────────────────────────────────────

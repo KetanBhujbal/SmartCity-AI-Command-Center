@@ -74,11 +74,11 @@ function Sidebar({ adminName, open, collapsed, onNavigate }) {
   return (
     <aside className={`sidebar${open ? ' open' : ''}${collapsed ? ' collapsed' : ''}`}>
       <div className="sidebar-logo">
-        <div className="brand-mark" aria-hidden="true">RD</div>
+        <div className="brand-mark" aria-hidden="true">SC</div>
         <div className="brand-copy">
-          <h1>Road Desk</h1>
+          <h1>SmartCity</h1>
           <p>
-            Operations
+            AI Command Center
             <WsStatusDot connected={connected} wsAvailable={wsAvailable} />
           </p>
         </div>
@@ -126,6 +126,10 @@ function Layout({ title, children, unread, setUnread }) {
   const pageTitle = titleFor(location.pathname) || title
 
   useEffect(() => {
+    document.title = `${pageTitle} — SmartCity AI Command Center`
+  }, [pageTitle])
+
+  useEffect(() => {
     fetchMe().then(me => {
       setAdminName(me?.full_name || '')
       setAdminEmail(me?.email || '')
@@ -165,7 +169,7 @@ function Layout({ title, children, unread, setUnread }) {
             {collapsed ? '»' : '«'}
           </button>
           <div className="crumbs">
-            <p>Road Desk / {pageTitle}</p>
+            <p>SmartCity AI Command Center / {pageTitle}</p>
             <h2>{pageTitle}</h2>
           </div>
           <div className="topbar-actions">

@@ -45,14 +45,31 @@ public class BoundingBoxOverlay extends View {
         labelText.setAntiAlias(true);
     }
 
-    public void setImageUri(Uri uri, Context ctx) {
-        try {
-            InputStream is = ctx.getContentResolver().openInputStream(uri);
+    public boolean setImageUri(Uri uri, Context ctx) {
+        if (uri == null || ctx == null) {
+            imageBitmap = null;
+            invalidate();
+            return false;
+        }
+        try (InputStream is = ctx.getContentResolver().openInputStream(uri)) {
+            if (is == null) {
+                imageBitmap = null;
+                invalidate();
+                return false;
+            }
             imageBitmap = BitmapFactory.decodeStream(is);
             invalidate();
-        } catch (IOException e) {
+            return imageBitmap != null;
+        } catch (Exception e) {
             imageBitmap = null;
+            invalidate();
+            return false;
         }
+    }
+
+    public void setImageBitmap(@Nullable Bitmap bitmap) {
+        imageBitmap = bitmap;
+        invalidate();
     }
 
     public void setDetectionResult(DetectionResult result) {

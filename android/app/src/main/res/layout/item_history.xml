@@ -29,7 +29,14 @@
             android:layout_marginStart="12dp">
 
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:orientation="horizontal">
+                android:orientation="horizontal" android:gravity="center_vertical">
+                <TextView android:id="@+id/tv_type_badge"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:background="@drawable/chip_bg" android:paddingHorizontal="6dp"
+                    android:paddingVertical="2dp" android:layout_marginEnd="6dp"
+                    android:text="WASTE" android:textColor="@color/nav_active"
+                    android:textStyle="bold" android:textSize="10sp"
+                    android:visibility="gone"/>
                 <TextView android:id="@+id/tv_severity"
                     android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:text="HIGH" android:textStyle="bold" android:textSize="14sp"/>

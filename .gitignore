@@ -1,15 +1,60 @@
+# Environment variables and secrets
 .env
-__pycache__/
-node_modules/
-*.pyc
-uploads/
-.DS_Store
-*.db
-*.log
-android/local.properties
-android/.gradle/
-android/build/
-android/app/google-services.json
+.env.*
+!.env.example
 **/*firebase-adminsdk*.json
 **/firebase-service-account.json
+**/*serviceAccount*.json
 backend/secrets/
+*.pem
+*.key
+*.jks
+*.keystore
+key.properties
+
+# Python and FastAPI
+__pycache__/
+*.pyc
+*.pyo
+venv/
+.venv/
+env/
+.pytest_cache/
+
+# React and Node.js
+node_modules/
+dist/
+.vite/
+npm-debug.log*
+
+# Android
+android/local.properties
+android/.gradle/
+android/.idea/
+android/build/
+android/app/build/
+android/app/google-services.json
+*.apk
+*.aab
+*.iml
+.cxx/
+
+# Database and user uploads
+uploads/
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.backup
+
+# Logs and temporary files
+*.log
+*.tmp
+*.cache
+
+# IDE and operating system
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+backend/test_uploads/

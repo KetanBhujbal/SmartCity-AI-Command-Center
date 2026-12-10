@@ -36,7 +36,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.config import get_settings
 from app.database import Base, engine, SessionLocal
 from app.models import user, pothole_report, detection_result, status_history, worker, worker_assignment, presence_session, notification, device_token, report_image  # noqa: F401
-from app.routers import auth, reports, analytics, users, workers, assignments, presence, notifications
+from app.routers import auth, reports, analytics, users, workers, assignments, presence, notifications, waste, chatbot
 from app.services.migration_service import run_duplicate_migration
 from app.services.presence_service import manager as ws_manager, expire_stale_sessions
 from app.utils.security import hash_password, decode_token
@@ -172,6 +172,19 @@ async def lifespan(app: FastAPI):
         log.info("FCM notification migration completed OK")
     except Exception as exc:
         log.warning("FCM notification migration failed (non-fatal): %s", exc)
+
+    try:
+        from migrate_waste import run_migration as _run_waste_migration
+        _run_waste_migration()
+        log.info("Waste complaint migration completed OK")
+    except Exception as exc:
+        log.warning("Waste complaint migration failed (non-fatal): %s", exc)
+
+    try:
+        from app.services.waste_inference import load_waste_model
+        load_waste_model()
+    except Exception as exc:
+        log.warning("Waste model startup preload failed (non-fatal): %s", exc)
 
     _seed_admin()
 
@@ -369,6 +382,8 @@ for pfx in dict.fromkeys([prefix, "/api/v1", "/api"]):
     app.include_router(assignments.router,   prefix=pfx)
     app.include_router(presence.router,      prefix=pfx)
     app.include_router(notifications.router, prefix=pfx)
+    app.include_router(waste.router,         prefix=pfx)
+    app.include_router(chatbot.router,       prefix=pfx)
 
 
 # ── WebSocket: Notifications for Users & Workers ──────────────────────────────

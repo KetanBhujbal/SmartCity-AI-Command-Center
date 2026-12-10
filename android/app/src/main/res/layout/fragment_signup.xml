@@ -17,6 +17,16 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:letterSpacing="0.08"
+            android:text="@string/brand_tagline"
+            android:textColor="@color/nav_active"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:layout_marginBottom="8dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:text="Create Account"
             android:textColor="@color/text_primary"
             android:textSize="26sp"
@@ -26,7 +36,8 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Fill in your details to report potholes"
+            android:gravity="center"
+            android:text="@string/signup_subtitle"
             android:textColor="@color/text_secondary"
             android:textSize="14sp"
             android:layout_marginBottom="36dp" />

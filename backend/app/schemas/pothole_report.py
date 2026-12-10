@@ -13,9 +13,10 @@ Separation of concerns:
 import uuid
 from datetime import datetime
 from typing import Optional, Any, List, Dict
-from pydantic import BaseModel, Field, ConfigDict, field_validator
+from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 
-from app.models.pothole_report import SeverityLevel, PriorityLevel, ReportStatus, DuplicateStatus, ReportType
+from app.models.pothole_report import SeverityLevel, PriorityLevel, ReportStatus, DuplicateStatus, ReportType, ComplaintType
+from app.services.waste_inference import WASTE_CLASSES
 
 
 class ReporterInfo(BaseModel):
@@ -58,12 +59,24 @@ class ReportCreate(BaseModel):
     # Duplicate confirmation flag — set to True when user chose "Submit Anyway"
     user_confirmed_submission: bool = Field(False, description="User confirmed despite duplicate warning")
 
-    @field_validator("bbox_width", "bbox_height")
-    @classmethod
-    def bbox_must_be_positive(cls, v: float) -> float:
-        if v <= 0:
-            raise ValueError("Bounding box width/height must be greater than 0")
-        return v
+    # Waste classification metadata (used when complaint_type == 'WASTE')
+    complaint_type: ComplaintType = Field(ComplaintType.POTHOLE, description="'POTHOLE' or 'WASTE'")
+    waste_category: Optional[str] = Field(None, max_length=32, description="Predicted or selected waste category")
+    waste_confidence: Optional[float] = Field(None, ge=0.0, le=1.0, description="Waste classifier confidence")
+    waste_probabilities: Optional[Dict[str, float]] = Field(None, description="Probabilities for the 4 waste classes")
+    waste_manual_override: bool = Field(False, description="True if user manually chose/corrected waste category")
+
+    @model_validator(mode="after")
+    def validate_complaint_fields(self) -> "ReportCreate":
+        if self.complaint_type == ComplaintType.POTHOLE:
+            if self.bbox_width <= 0 or self.bbox_height <= 0:
+                raise ValueError("Bounding box width/height must be greater than 0")
+        elif self.complaint_type == ComplaintType.WASTE:
+            if not self.waste_category or self.waste_category not in WASTE_CLASSES:
+                raise ValueError(
+                    f"waste_category must be one of: {list(WASTE_CLASSES)}"
+                )
+        return self
 
 
 class StatusUpdate(BaseModel):
@@ -236,6 +249,13 @@ class ReportResponse(BaseModel):
     photo_requests: Optional[List[Dict[str, Any]]] = None
     images: List[ReportImageItem] = []
 
+    # Waste complaint metadata (backward-compatible defaults for legacy rows)
+    complaint_type: str = "POTHOLE"
+    waste_category: Optional[str] = None
+    waste_confidence: Optional[float] = None
+    waste_probabilities: Optional[Dict[str, float]] = None
+    waste_manual_override: bool = False
+
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -262,6 +282,9 @@ class MapMarkerResponse(BaseModel):
     address: Optional[str]
     image_url: Optional[str] = None
     duplicate_status: DuplicateStatus = DuplicateStatus.NONE
+    complaint_type: str = "POTHOLE"
+    waste_category: Optional[str] = None
+    waste_confidence: Optional[float] = None
 
     model_config = ConfigDict(from_attributes=True)
 

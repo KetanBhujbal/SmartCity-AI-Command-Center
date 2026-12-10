@@ -85,6 +85,12 @@ class AssessmentQuality(str, enum.Enum):
     review_required = "REVIEW REQUIRED"
 
 
+class ComplaintType(str, enum.Enum):
+    """High-level complaint domain stored in pothole_reports."""
+    POTHOLE = "POTHOLE"
+    WASTE   = "WASTE"
+
+
 class PotholeReport(Base):
     __tablename__ = "pothole_reports"
 
@@ -257,6 +263,17 @@ class PotholeReport(Base):
         Boolean, default=False, nullable=False, server_default="0"
     )
 
+    # ── Waste complaint fields (additive, nullable/defaulted for legacy rows) ─
+    complaint_type: Mapped[str] = mapped_column(
+        String(16), default="POTHOLE", nullable=False, server_default="POTHOLE"
+    )
+    waste_category: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    waste_confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    waste_probabilities: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    waste_manual_override: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False, server_default="0"
+    )
+
     # ── Relationships ──────────────────────────────────────────────────────────
 
     user: Mapped[Optional["User"]] = relationship(
@@ -290,6 +307,8 @@ class PotholeReport(Base):
         Index("ix_reports_report_type", "report_type"),
         Index("ix_reports_manual_review", "manual_review_required"),
         Index("ix_reports_priority_score", "priority_score"),
+        Index("ix_reports_complaint_type", "complaint_type"),
+        Index("ix_reports_waste_category", "waste_category"),
     )
 
     def __repr__(self) -> str:

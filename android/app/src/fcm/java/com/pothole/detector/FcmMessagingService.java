@@ -35,7 +35,7 @@ public class FcmMessagingService extends FirebaseMessagingService {
             if (title == null) title = message.getNotification().getTitle();
             if (body == null) body = message.getNotification().getBody();
         }
-        if (title == null) title = "Pothole update";
+        if (title == null) title = getString(R.string.notification_fallback_title);
         if (body == null) body = "Open the app to see this update.";
         Log.i("PotholeFCM", "Message received for " + data.get("notification_type"));
         PotholeFirebaseMessagingService.showLocalNotification(this, title, body, data);

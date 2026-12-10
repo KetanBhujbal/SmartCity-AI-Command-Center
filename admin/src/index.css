@@ -337,6 +337,22 @@ tbody tr:hover { background: var(--primary-s); }
 .badge-pending, .badge-NONE { background: var(--badge-pending-bg); color: var(--badge-pending-fg); border-color: var(--border); }
 .badge-verified { background: var(--badge-verified-bg); color: var(--badge-verified-fg); }
 .badge-assigned { background: var(--badge-assigned-bg); color: var(--badge-assigned-fg); }
+.badge-completed_by_worker { background: var(--badge-verified-bg); color: var(--badge-verified-fg); }
+.badge-type-pothole { background: var(--primary-s); color: var(--accent-text); border-color: var(--info-border); text-transform: uppercase; letter-spacing: 0.03em; font-size: 11px; }
+.badge-type-waste { background: #ECFDF5; color: #065F46; border-color: #A7F3D0; text-transform: uppercase; letter-spacing: 0.03em; font-size: 11px; }
+html[data-theme="dark"] .badge-type-waste { background: #064E3B; color: #A7F3D0; border-color: #065F46; }
+.badge-waste-hazardous { background: var(--badge-high-bg); color: var(--badge-high-fg); }
+.badge-waste-non-recyclable { background: var(--badge-med-bg); color: var(--badge-med-fg); }
+.badge-waste-organic { background: var(--badge-low-bg); color: var(--badge-low-fg); }
+.badge-waste-recyclable { background: var(--badge-verified-bg); color: var(--badge-verified-fg); }
+.badge-manual { background: #FEF3C7; color: #92400E; border-color: #FDE68A; font-size: 11px; }
+html[data-theme="dark"] .badge-manual { background: #3B2A0A; color: #FCD34D; border-color: #92400E; }
+
+.prob-bar-track {
+  width: 100%; height: 8px; border-radius: 999px;
+  background: var(--surface2); overflow: hidden; border: 1px solid var(--border);
+}
+.prob-bar-fill { height: 100%; border-radius: 999px; transition: width 0.2s ease; }
 
 .btn {
   min-height: var(--control-h);

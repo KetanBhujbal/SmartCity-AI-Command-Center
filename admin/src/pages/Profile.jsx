@@ -102,9 +102,10 @@ export default function Profile() {
       {/* ── System Info ────────────────────────────────────────── */}
       <div className="card" style={{ marginBottom: 24 }}>
         <div className="card-title">⚙️ System Info</div>
+        <InfoRow label="Platform" value="SmartCity AI Command Center" />
         <InfoRow label="API" value="Same-origin /api/v1, or VITE_API_URL when the API is hosted separately" />
         <InfoRow label="Auth" value="JWT bearer token" />
-        <InfoRow label="Detection" value="YOLO pothole model" />
+        <InfoRow label="Detection" value="YOLOv8 pothole & MobileNetV2 waste models" />
         <InfoRow label="Map" value="Leaflet and OpenStreetMap" />
       </div>
 
