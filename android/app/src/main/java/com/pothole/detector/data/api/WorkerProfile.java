@@ -31,8 +31,17 @@ public class WorkerProfile {
     @SerializedName("longitude")
     public Double longitude;
 
+    @SerializedName("worker_type")
+    public String workerType;
+
     @SerializedName("specialization")
     public String specialization;
+
+    @SerializedName("location_updated_at")
+    public String locationUpdatedAt;
+
+    @SerializedName("location_accuracy_m")
+    public Double locationAccuracyM;
 
     @SerializedName("availability_status")
     public String availabilityStatus;

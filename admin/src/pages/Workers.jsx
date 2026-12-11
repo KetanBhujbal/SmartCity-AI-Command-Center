@@ -19,6 +19,58 @@ function StatusBadge({ s }) {
   )
 }
 
+// ── Worker Type Badge ─────────────────────────────────────────────────────────
+function WorkerTypeBadge({ type }) {
+  if (type === 'POTHOLE') {
+    return (
+      <span className="badge" style={{ background: 'rgba(37,99,235,0.14)', color: '#60a5fa', border: '1px solid rgba(59,130,246,0.35)' }}>
+        🛣️ POTHOLE
+      </span>
+    )
+  }
+  if (type === 'WASTE') {
+    return (
+      <span className="badge" style={{ background: 'rgba(16,185,129,0.14)', color: '#34d399', border: '1px solid rgba(16,185,129,0.35)' }}>
+        ♻️ WASTE
+      </span>
+    )
+  }
+  return (
+    <span className="badge" style={{ background: 'rgba(245,158,11,0.15)', color: '#fbbf24', border: '1px solid rgba(245,158,11,0.35)' }}>
+      ⚠ Unclassified
+    </span>
+  )
+}
+
+function LocationFreshnessCell({ worker }) {
+  if (worker.latitude == null || worker.longitude == null) {
+    return <span style={{ fontSize: 12, color: 'var(--muted)' }}>⚪ No GPS</span>
+  }
+  const age = worker.location_age_seconds
+  const acc = worker.location_accuracy_m != null ? ` · ±${Math.round(worker.location_accuracy_m)}m` : ''
+  const updatedText = worker.location_updated_at
+    ? new Date(worker.location_updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : 'Unknown'
+  if (worker.location_fresh) {
+    return (
+      <div>
+        <div style={{ fontSize: 12, fontWeight: 600, color: '#22c55e' }}>
+          🟢 Fresh ({age != null ? `${age}s ago` : 'recent'}{acc})
+        </div>
+        <div style={{ fontSize: 11, color: 'var(--muted)' }}>{updatedText}</div>
+      </div>
+    )
+  }
+  return (
+    <div>
+      <div style={{ fontSize: 12, fontWeight: 600, color: '#f59e0b' }}>
+        🟠 Stale ({age != null ? `${age}s ago` : '>120s'}{acc})
+      </div>
+      <div style={{ fontSize: 11, color: 'var(--muted)' }}>{updatedText}</div>
+    </div>
+  )
+}
+
 // ── Add/Edit Worker Modal ─────────────────────────────────────────────────────
 function WorkerModal({ worker, onClose, onSaved }) {
   const isEdit = !!worker
@@ -29,6 +81,7 @@ function WorkerModal({ worker, onClose, onSaved }) {
     email:               worker?.email        || '',
     password:            '',
     area:                worker?.area         || '',
+    worker_type:         worker?.worker_type  || (isEdit ? '' : 'POTHOLE'),
     latitude:            worker?.latitude     ?? '',
     longitude:           worker?.longitude    ?? '',
     specialization:      worker?.specialization || '',
@@ -44,6 +97,11 @@ function WorkerModal({ worker, onClose, onSaved }) {
     e.preventDefault()
     setSaving(true); setError('')
     try {
+      if (!form.worker_type) {
+        setError('Please select a worker specialization (POTHOLE or WASTE).')
+        setSaving(false)
+        return
+      }
       const payload = { ...form }
       if (payload.latitude  === '') payload.latitude  = null
       if (payload.longitude === '') payload.longitude = null
@@ -133,9 +191,17 @@ function WorkerModal({ worker, onClose, onSaved }) {
                 onChange={e => set('longitude', e.target.value)} placeholder="73.8567" />
             </div>
             <div>
-              <label style={labelStyle}>Specialization</label>
+              <label style={labelStyle}>Domain Specialization *</label>
+              <select style={inputStyle} value={form.worker_type} onChange={e => set('worker_type', e.target.value)} required>
+                {!form.worker_type && <option value="">-- Select Specialization --</option>}
+                <option value="POTHOLE">POTHOLE (Road Maintenance)</option>
+                <option value="WASTE">WASTE (Waste Management)</option>
+              </select>
+            </div>
+            <div>
+              <label style={labelStyle}>Role / Sub-skill Note</label>
               <input style={inputStyle} value={form.specialization} onChange={e => set('specialization', e.target.value)}
-                placeholder="Asphalt patching" />
+                placeholder="Asphalt patching / Hazardous crew" />
             </div>
             <div>
               <label style={labelStyle}>Availability</label>
@@ -300,6 +366,7 @@ export default function Workers() {
   const [resetWorker, setResetWorker] = useState(null)
   const [statsWorker, setStatsWorker] = useState(null)
   const [search,    setSearch]    = useState('')
+  const [typeFilter, setTypeFilter] = useState('')
 
   const { presenceMap, getWorkerStatus } = usePresence()
 
@@ -343,11 +410,15 @@ export default function Workers() {
     }
   })
 
-  const filtered = workersWithPresence.filter(w =>
-    [w.full_name, w.worker_id, w.area, w.email].some(f =>
+  const filtered = workersWithPresence.filter(w => {
+    const matchesSearch = [w.full_name, w.worker_id, w.area, w.email].some(f =>
       f?.toLowerCase().includes(search.toLowerCase())
     )
-  )
+    if (!matchesSearch) return false
+    if (typeFilter === 'UNCLASSIFIED') return !w.worker_type
+    if (typeFilter) return w.worker_type === typeFilter
+    return true
+  })
 
   if (loading) return <div className="spinner-wrap"><div className="spinner" /></div>
 
@@ -385,6 +456,20 @@ export default function Workers() {
               borderRadius: 8, padding: '9px 14px', color: 'var(--text)', fontSize: 14,
             }}
           />
+          <select
+            aria-label="Filter by worker specialization"
+            value={typeFilter}
+            onChange={e => setTypeFilter(e.target.value)}
+            style={{
+              background: 'var(--surface-2)', border: '1px solid var(--border)',
+              borderRadius: 8, padding: '9px 14px', color: 'var(--text)', fontSize: 13,
+            }}
+          >
+            <option value="">All Specializations</option>
+            <option value="POTHOLE">🛣️ Pothole Workers</option>
+            <option value="WASTE">♻️ Waste Workers</option>
+            <option value="UNCLASSIFIED">⚠ Unclassified</option>
+          </select>
           <button
             onClick={() => setShowAdd(true)}
             style={{ padding: '9px 20px', borderRadius: 8, border: 'none', background: 'var(--primary)', color: '#fff', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}>
@@ -398,17 +483,19 @@ export default function Workers() {
               <tr>
                 <th>Worker</th>
                 <th>ID</th>
+                <th>Specialization</th>
                 <th>Area</th>
                 <th>Mobile</th>
                 <th>Presence</th>
+                <th>GPS Location</th>
                 <th>Availability</th>
-                <th>Active Jobs</th>
+                <th>Workload</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 && (
-                <tr><td colSpan={7} style={{ textAlign: 'center', color: 'var(--muted)', padding: 32 }}>No workers found</td></tr>
+                <tr><td colSpan={10} style={{ textAlign: 'center', color: 'var(--muted)', padding: 32 }}>No workers found</td></tr>
               )}
               {filtered.map(w => (
                 <tr key={w.id}>
@@ -430,6 +517,12 @@ export default function Workers() {
                       {w.worker_id}
                     </code>
                   </td>
+                  <td>
+                    <WorkerTypeBadge type={w.worker_type} />
+                    {w.specialization && (
+                      <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>{w.specialization}</div>
+                    )}
+                  </td>
                   <td style={{ fontSize: 13 }}>{w.area}</td>
                   <td style={{ fontSize: 13 }}>{w.mobile}</td>
                   <td>
@@ -447,12 +540,13 @@ export default function Workers() {
                       {w.presence_status === 'online' ? 'Online' : 'Offline'}
                     </span>
                   </td>
+                  <td><LocationFreshnessCell worker={w} /></td>
                   <td><StatusBadge s={w.availability_status} /></td>
                   <td>
                     <span style={{
-                      fontWeight: 700, fontSize: 18,
+                      fontWeight: 700, fontSize: 16,
                       color: w.active_jobs > 0 ? 'var(--medium)' : 'var(--muted)',
-                    }}>{w.active_jobs}</span>
+                    }}>{w.active_jobs} / {w.max_workload ?? 5}</span>
                   </td>
                   <td>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

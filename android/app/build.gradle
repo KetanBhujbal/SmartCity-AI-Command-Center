@@ -151,6 +151,9 @@ dependencies {
     implementation 'com.github.bumptech.glide:glide:4.16.0'
     annotationProcessor 'com.github.bumptech.glide:compiler:4.16.0'
 
+    // Markdown rendering for SmartCity AI Assistant responses
+    implementation 'io.noties.markwon:core:4.6.2'
+
     // Location (GPS). The report map is a WebView over OpenStreetMap.
     implementation 'com.google.android.gms:play-services-location:21.3.0'
 

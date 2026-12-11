@@ -22,6 +22,9 @@ public class AuthPrefs {
     private static final String KEY_USER_ID      = "user_id";
     private static final String KEY_ROLE         = "user_role";
     private static final String KEY_WORKER_ID    = "worker_id_str";   // e.g. WRK-001
+    private static final String KEY_WORKER_TYPE  = "worker_type";     // POTHOLE / WASTE / ""
+    private static final String KEY_WORKER_AREA  = "worker_area";
+    private static final String KEY_WORKER_SPEC  = "worker_spec";
     private static final String KEY_FCM_TOKEN    = "fcm_token";       // Firebase Cloud Messaging token
 
     private final SharedPreferences prefs;
@@ -62,14 +65,23 @@ public class AuthPrefs {
 
     public void saveWorkerSession(String token, String workerId, String workerIdStr,
                                   String name, String email, String mobile) {
+        saveWorkerSession(token, workerId, workerIdStr, name, email, mobile, "", "", "");
+    }
+
+    public void saveWorkerSession(String token, String workerId, String workerIdStr,
+                                  String name, String email, String mobile,
+                                  String workerType, String area, String specialization) {
         prefs.edit()
-                .putString(KEY_TOKEN,     token)
-                .putString(KEY_USER_ID,   workerId)      // DB UUID
-                .putString(KEY_WORKER_ID, workerIdStr)   // e.g. WRK-001
-                .putString(KEY_NAME,      name)
-                .putString(KEY_EMAIL,     email)
-                .putString(KEY_PHONE,     mobile != null ? mobile : "")
-                .putString(KEY_ROLE,      "worker")
+                .putString(KEY_TOKEN,       token)
+                .putString(KEY_USER_ID,     workerId)      // DB UUID
+                .putString(KEY_WORKER_ID,   workerIdStr)   // e.g. WRK-001
+                .putString(KEY_NAME,        name)
+                .putString(KEY_EMAIL,       email)
+                .putString(KEY_PHONE,       mobile != null ? mobile : "")
+                .putString(KEY_ROLE,        "worker")
+                .putString(KEY_WORKER_TYPE, workerType != null ? workerType : "")
+                .putString(KEY_WORKER_AREA, area != null ? area : "")
+                .putString(KEY_WORKER_SPEC, specialization != null ? specialization : "")
                 .apply();
     }
 
@@ -82,6 +94,23 @@ public class AuthPrefs {
     public String getPhone()       { return prefs.getString(KEY_PHONE,     ""); }
     public String getRole()        { return prefs.getString(KEY_ROLE,      "user"); }
     public String getWorkerIdStr() { return prefs.getString(KEY_WORKER_ID, ""); }
+    public String getWorkerType()  { return prefs.getString(KEY_WORKER_TYPE, ""); }
+    public String getWorkerArea()  { return prefs.getString(KEY_WORKER_AREA, ""); }
+    public String getWorkerSpecialization() { return prefs.getString(KEY_WORKER_SPEC, ""); }
+
+    public String getWorkerTypeDisplayLabel() {
+        return formatWorkerTypeLabel(getWorkerType());
+    }
+
+    public static String formatWorkerTypeLabel(String rawType) {
+        if ("POTHOLE".equalsIgnoreCase(rawType)) {
+            return "Pothole Worker / Road Maintenance";
+        }
+        if ("WASTE".equalsIgnoreCase(rawType)) {
+            return "Waste Worker / Waste Management";
+        }
+        return "Unclassified (Pending Admin Setup)";
+    }
 
     public boolean isLoggedIn()    { return getToken() != null; }
     public boolean isWorker()      { return "worker".equals(getRole()); }

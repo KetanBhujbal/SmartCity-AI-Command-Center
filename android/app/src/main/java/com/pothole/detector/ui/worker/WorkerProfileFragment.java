@@ -52,6 +52,9 @@ public class WorkerProfileFragment extends Fragment {
         binding.tvProfileWorkerId.setText(workerId != null ? workerId : "—");
         binding.tvProfileEmail.setText("📧 " + (email != null ? email : "—"));
         binding.tvProfileMobile.setText("📞 " + (mobile != null && !mobile.isEmpty() ? mobile : "—"));
+        String area = prefs.getWorkerArea();
+        binding.tvProfileArea.setText("📍 Area: " + (area != null && !area.isEmpty() ? area : "—"));
+        binding.tvProfileSpec.setText("🔧 Specialization: " + prefs.getWorkerTypeDisplayLabel());
 
         // Presence status badge — if this screen is visible, heartbeats are running → ONLINE
         if (binding.tvPresenceStatus != null) {

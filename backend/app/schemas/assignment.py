@@ -12,16 +12,24 @@ from app.models.worker_assignment import AssignmentStatus
 # ── Inbound ───────────────────────────────────────────────────────────────────
 
 class AssignRequest(BaseModel):
-    """Body: POST /api/v1/assignments/ — assign a worker to a complaint."""
-    complaint_id: uuid.UUID = Field(..., description="Pothole report UUID")
+    """Body: POST /api/v1/assignments/ — assign an eligible Top 10 worker to a complaint."""
+    complaint_id: uuid.UUID = Field(..., description="Complaint report UUID")
     worker_id:    uuid.UUID = Field(..., description="Worker UUID (db primary key)")
     note:         Optional[str] = Field(None, max_length=500, description="Optional admin note")
+    radius_km:    Optional[float] = Field(
+        None,
+        description="Deprecated (ignored): assignment validates current Top 10 nearest eligible workers.",
+    )
 
 
 class ReassignRequest(BaseModel):
-    """Body: POST /api/v1/assignments/{id}/reassign"""
+    """Body: POST /api/v1/assignments/reassign/{report_id}"""
     new_worker_id: uuid.UUID = Field(..., description="UUID of the new worker")
     reason:        Optional[str] = Field(None, max_length=500)
+    radius_km:     Optional[float] = Field(
+        None,
+        description="Deprecated (ignored): reassignment validates current Top 10 nearest eligible workers.",
+    )
 
 
 class RejectRequest(BaseModel):
@@ -33,11 +41,12 @@ class RejectRequest(BaseModel):
 
 class AssignedWorkerInfo(BaseModel):
     """Compact worker info embedded in assignment response."""
-    id:        uuid.UUID
-    worker_id: str
-    full_name: str
-    mobile:    str
-    area:      str
+    id:          uuid.UUID
+    worker_id:   str
+    full_name:   str
+    mobile:      str
+    area:        str
+    worker_type: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 

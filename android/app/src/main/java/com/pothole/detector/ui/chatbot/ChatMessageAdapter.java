@@ -9,6 +9,7 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 import com.pothole.detector.R;
 import com.pothole.detector.data.api.ChatMessage;
+import io.noties.markwon.Markwon;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -24,6 +25,7 @@ public class ChatMessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
 
     private final List<ChatMessage> items = new ArrayList<>();
     private final OnRetryClickListener retryListener;
+    private Markwon markwon;
 
     public ChatMessageAdapter(OnRetryClickListener retryListener) {
         this.retryListener = retryListener;
@@ -55,6 +57,9 @@ public class ChatMessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         if (viewType == TYPE_ERROR) {
             return new ErrorVH(inf.inflate(R.layout.item_chat_error, parent, false));
         }
+        if (markwon == null) {
+            markwon = ChatMarkdownFormatter.createMarkwon(parent.getContext());
+        }
         return new AssistantVH(inf.inflate(R.layout.item_chat_assistant, parent, false));
     }
 
@@ -64,7 +69,7 @@ public class ChatMessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHo
         if (holder instanceof UserVH) {
             ((UserVH) holder).tvMessage.setText(item.content);
         } else if (holder instanceof AssistantVH) {
-            ((AssistantVH) holder).tvMessage.setText(item.content);
+            ChatMarkdownFormatter.bindMarkdown(markwon, ((AssistantVH) holder).tvMessage, item.content);
         } else if (holder instanceof ErrorVH) {
             ErrorVH vh = (ErrorVH) holder;
             vh.tvError.setText(item.content);

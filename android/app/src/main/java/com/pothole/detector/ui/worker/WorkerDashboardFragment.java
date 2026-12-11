@@ -1,6 +1,8 @@
 package com.pothole.detector.ui.worker;
 
+import android.content.Intent;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -9,6 +11,7 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.navigation.Navigation;
 import com.pothole.detector.R;
+import com.pothole.detector.data.WorkerLocationManager;
 import com.pothole.detector.data.api.ApiService;
 import com.pothole.detector.data.api.AssignmentResponse;
 import com.pothole.detector.data.api.PresenceMeResponse;
@@ -23,12 +26,13 @@ import retrofit2.Callback;
 import retrofit2.Response;
 
 /**
- * Worker home screen — shows greeting, job counts, presence status, and a button to view jobs.
+ * Worker home screen — shows greeting, specialization, GPS disclosure, job counts, presence, and navigation.
  */
 @AndroidEntryPoint
 public class WorkerDashboardFragment extends Fragment {
 
     @Inject ApiService apiService;
+    @Inject WorkerLocationManager workerLocationManager;
     private FragmentWorkerDashboardBinding binding;
     private AuthPrefs prefs;
 
@@ -48,11 +52,27 @@ public class WorkerDashboardFragment extends Fragment {
         binding.tvWorkerName.setText(prefs.getName());
         String workerId = prefs.getWorkerIdStr();
         binding.tvArea.setText("Worker ID: " + workerId);
+        renderSpecializationBadge();
 
         // Presence status — show 🟢 Online while app is in foreground (heartbeat running)
         if (binding.tvPresenceStatus != null) {
             binding.tvPresenceStatus.setText("🟢 Online");
         }
+
+        workerLocationManager.getLocationState().observe(getViewLifecycleOwner(), state -> {
+            if (binding == null || state == null) return;
+            binding.tvGpsTrackingStatus.setText("📍 " + state.message);
+            boolean needsAction = state.status == WorkerLocationManager.Status.PERMISSION_DENIED
+                    || state.status == WorkerLocationManager.Status.GPS_DISABLED;
+            binding.btnEnableGps.setVisibility(needsAction ? View.VISIBLE : View.GONE);
+            binding.btnEnableGps.setOnClickListener(x -> {
+                if (state.status == WorkerLocationManager.Status.GPS_DISABLED) {
+                    startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+                } else if (getActivity() instanceof WorkerActivity) {
+                    ((WorkerActivity) getActivity()).requestWorkerPermissionsIfNeeded();
+                }
+            });
+        });
 
         // Navigate to jobs
         binding.btnViewJobs.setOnClickListener(view ->
@@ -152,6 +172,27 @@ public class WorkerDashboardFragment extends Fragment {
         if (hour < 12) return "Good morning";
         if (hour < 17) return "Good afternoon";
         return "Good evening";
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (prefs != null && binding != null) {
+            renderSpecializationBadge();
+            workerLocationManager.refreshTracking();
+        }
+    }
+
+    private void renderSpecializationBadge() {
+        String wType = prefs.getWorkerType();
+        String label = prefs.getWorkerTypeDisplayLabel();
+        if ("POTHOLE".equalsIgnoreCase(wType)) {
+            binding.tvWorkerSpecialization.setText("🛣️ " + label);
+        } else if ("WASTE".equalsIgnoreCase(wType)) {
+            binding.tvWorkerSpecialization.setText("♻️ " + label);
+        } else {
+            binding.tvWorkerSpecialization.setText("⚠️ " + label);
+        }
     }
 
     @Override

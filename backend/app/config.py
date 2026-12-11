@@ -103,6 +103,11 @@ class Settings(BaseSettings):
     chatbot_max_history_turns: int = 10
     chatbot_max_context_records: int = 15
 
+    # Phase 9/11: Worker specialization & Top 10 GPS nearby assignment
+    nearby_workers_limit: int = 10
+    worker_location_max_age_seconds: int = 120
+    worker_gps_update_interval_seconds: int = 30
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"

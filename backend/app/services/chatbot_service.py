@@ -251,10 +251,17 @@ def _build_worker_context(db: Session, worker: Worker, max_records: int) -> str:
     worker_name = _sanitize_untrusted(worker.full_name or "Worker", 60)
     worker_code = _sanitize_untrusted(worker.worker_id, 32)
     area = _sanitize_untrusted(worker.area, 80) or "Assigned zone"
+    raw_type = (getattr(worker, "worker_type", None) or "").upper()
+    if raw_type == "POTHOLE":
+        spec_label = "POTHOLE (Pothole Worker / Road Maintenance)"
+    elif raw_type == "WASTE":
+        spec_label = "WASTE (Waste Worker / Waste Management)"
+    else:
+        spec_label = "Unclassified (awaiting Admin specialization assignment)"
 
     if not rows:
         return (
-            f"Worker: {worker_name} ({worker_code}) | Zone: {area}\n"
+            f"Worker: {worker_name} ({worker_code}) | Specialization: {spec_label} | Zone: {area}\n"
             "Total Assignments: 0\n"
             "Records: No assigned tasks found for this worker account."
         )
@@ -283,7 +290,7 @@ def _build_worker_context(db: Session, worker: Worker, max_records: int) -> str:
     )[:max_records]
 
     lines = [
-        f"Worker: {worker_name} ({worker_code}) | Zone: {area}",
+        f"Worker: {worker_name} ({worker_code}) | Specialization: {spec_label} | Zone: {area}",
         f"Total Assignments: {len(rows)} "
         f"(pending_acceptance_or_start={pending_cnt}, in_progress={in_prog_cnt}, completed={done_cnt})",
         f"By Complaint Type: POTHOLE={type_counts.get('POTHOLE', 0)}, WASTE={type_counts.get('WASTE', 0)}",
@@ -325,10 +332,11 @@ def _build_system_prompt(actor_role: str, db_context: str) -> str:
         role_scope = (
             "Authenticated Role: FIELD WORKER.\n"
             "Capabilities for this role:\n"
+            "- Explain the worker's specialization (POTHOLE = Road Maintenance / WASTE = Waste Management) when asked.\n"
             "- Summarize assigned jobs (pending acceptance/start, in_progress, completed).\n"
             "- Explain job priority, pothole severity, and waste category.\n"
             "- Recommend which assigned job to tackle next strictly from priority, status, and safety urgency.\n"
-            "- Provide general pothole repair safety/workflow guidance and general waste handling guidance.\n"
+            "- Provide general pothole repair safety/workflow guidance (for POTHOLE workers) or general waste handling/segregation guidance (for WASTE workers).\n"
             "- Explain how to use the Worker Jobs screen: Start Work on assigned tasks -> Upload Before/After completion photo evidence -> Submit Completion (if rejected for rework, resume from In Progress).\n"
             "- NEVER claim you can assign, approve, resolve, edit, or delete complaints or view other workers' jobs."
         )
@@ -359,7 +367,13 @@ def _build_system_prompt(actor_role: str, db_context: str) -> str:
         "6. Reply in the same language as the user's latest message: English, Hindi (हिन्दी), or Marathi (मराठी). "
         "Always preserve exact complaint #IDs, official waste category names (Hazardous, Non-Recyclable, Organic, Recyclable), "
         "and official status identifiers/meanings.\n"
-        "7. Keep answers concise, structured, helpful, and easy to read on a mobile screen.\n\n"
+        "7. Mobile-Friendly Response Formatting:\n"
+        "- Keep replies concise, well-spaced, and easy to scan on narrow phone screens.\n"
+        "- Use short descriptive headings (`### Heading`) only for multi-part summaries or guides; do NOT add headings to short greetings or simple one-line answers.\n"
+        "- Use bullet points (`- `) when listing multiple complaints or worker tasks, highlighting **#ID** and **status** clearly (e.g., `- **#ABC12345** — POTHOLE · **assigned** · Severity: medium`).\n"
+        "- Use numbered steps (`1.`, `2.`) for procedural or safety instructions.\n"
+        "- Use **bold** sparingly for critical IDs, statuses, categories, and recommendations, and blank lines between sections.\n"
+        "- NEVER use Markdown tables (`| col | col |`) because wide tables break wrapping on mobile screens.\n\n"
         "<verified_database_context>\n"
         f"{db_context}\n"
         "</verified_database_context>"

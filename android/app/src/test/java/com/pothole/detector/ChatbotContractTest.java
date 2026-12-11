@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.pothole.detector.data.api.ChatMessage;
 import com.pothole.detector.data.api.ChatRequest;
 import com.pothole.detector.data.api.ChatResponse;
+import com.pothole.detector.ui.chatbot.ChatMarkdownFormatter;
 import com.pothole.detector.ui.chatbot.ChatbotSessionStore;
 import com.pothole.detector.ui.chatbot.ChatbotViewModel;
 import java.util.Arrays;
@@ -84,5 +85,40 @@ public class ChatbotContractTest {
         store.addMessage(ChatMessage.user("Show my assigned tasks."));
         store.clear();
         assertTrue(store.getMessagesSnapshot().isEmpty());
+    }
+
+    @Test
+    public void markdownFormatter_normalizesTablesCodeFencesHtmlAndUnicode() {
+        String raw = "### Status Summary\n"
+                + "| Field | Value |\n"
+                + "| :--- | :--- |\n"
+                + "| ID | `#A1B2` |\n"
+                + "| Status | **Assigned** |\n\n"
+                + "<script>alert(1)</script><br>Check **मराठी** & **हिन्दी** updates.\n"
+                + "```text\nunclosed fence";
+        String cleaned = ChatMarkdownFormatter.normalizeForMobile(raw);
+        assertFalse(cleaned.contains("| :--- |"));
+        assertFalse(cleaned.contains("<script>"));
+        assertTrue(cleaned.contains("### Status Summary"));
+        assertTrue(cleaned.contains("- ID · Value: `#A1B2`"));
+        assertTrue(cleaned.contains("- Status · Value: **Assigned**"));
+        assertTrue(cleaned.contains("मराठी"));
+        assertTrue(cleaned.contains("हिन्दी"));
+        assertTrue(cleaned.endsWith("```"));
+    }
+
+    @Test
+    public void welcomeMessage_containsStructuredMarkdownAndLanguages() {
+        String citizenWelcome = ChatbotViewModel.buildWelcomeMessage(false);
+        assertTrue(citizenWelcome.contains("### SmartCity AI Assistant"));
+        assertTrue(citizenWelcome.contains("- Check your complaint"));
+        assertTrue(citizenWelcome.contains("`Hazardous`"));
+        assertTrue(citizenWelcome.contains("हिन्दी"));
+        assertTrue(citizenWelcome.contains("मराठी"));
+
+        String workerWelcome = ChatbotViewModel.buildWelcomeMessage(true);
+        assertTrue(workerWelcome.contains("### SmartCity AI Assistant (Field Crew)"));
+        assertTrue(workerWelcome.contains("**pothole repair**"));
+        assertTrue(workerWelcome.contains("**waste handling**"));
     }
 }

@@ -1,11 +1,11 @@
-# Local Setup Guide (Windows 10/11)
+# Local Setup Guide (Windows 10/11) — SmartCity AI Command Center
 
-This guide documents how to run the **Pothole Detection & Road Complaint Management** project locally on Windows.
+This guide documents how to run the **SmartCity AI Command Center** (Pothole & Waste Detection, Groq AI Assistant, and Specialization/GPS Worker Dispatch) locally on Windows.
 
 - **Backend**: FastAPI + SQLAlchemy + PostgreSQL (`http://localhost:8000`)
 - **Admin Dashboard**: React + Vite (`http://localhost:5173`)
-- **Android App**: Java 17 single APK with User & Worker roles (`com.pothole.detector` in `android/`)
-- **AI Module**: Ultralytics YOLOv8 + LiteRT/TFLite (`ai/` + `android/app/src/main/assets/pothole_yolov8.tflite`)
+- **Android App**: Java 17 single APK (`SmartCity`, package `com.pothole.detector`, Citizen & Worker roles in `android/`)
+- **AI Modules**: On-device YOLOv8 LiteRT pothole model (`android/app/src/main/assets/pothole_yolov8.tflite`) + Backend MobileNetV2 waste classifier (`ai/model/waste_model.h5`) + Groq LLM Assistant (`POST /api/v1/chatbot/chat`)
 
 > Do **not** use `android_scaffold/` — it is an unused Kotlin/Compose starter template.
 
@@ -45,7 +45,7 @@ cd c:\EDI\project\backend
 docker compose up -d postgres
 ```
 
-> **Note:** On backend startup, `app/main.py` automatically creates all SQLAlchemy tables and runs all idempotent schema migrations (`migrate_presence`, `run_duplicate_migration`, `migrate_two_view`, `migrate_multi_photo`, `migrate_fcm`) plus seeds the default admin user.
+> **Note:** On backend startup, `app/main.py` automatically creates all SQLAlchemy tables and runs all idempotent schema migrations (`migrate_presence`, `run_duplicate_migration`, `migrate_two_view`, `migrate_multi_photo`, `migrate_fcm`, `migrate_waste`, `migrate_worker_specialization_gps`) plus seeds the default admin user.
 
 ---
 
@@ -65,14 +65,23 @@ docker compose up -d postgres
    - `SECRET_KEY` (change before any production deployment)
    - `ADMIN_EMAIL` / `ADMIN_PASSWORD` (default local seed: `admin@pothole.local` / `Admin@1234`)
    - Firebase FCM variables (`FIREBASE_SERVICE_ACCOUNT_PATH`, `FIREBASE_PROJECT_ID`): if the service-account JSON file is not present on this PC yet, notifications are still saved to PostgreSQL with `push_status="skipped"` and delivered over `/ws/notifications`.
+   - Groq Chatbot variables (`GROQ_API_KEY`, `GROQ_MODEL`): add your Groq API key in `backend/.env` (never commit `.env` or hardcode keys in Android/Admin).
+   - Waste classifier (`WASTE_MODEL_PATH`, `WASTE_CONFIDENCE_THRESHOLD=0.60`) and Top 10 nearby worker matching (`NEARBY_WORKERS_LIMIT=10`, `WORKER_LOCATION_MAX_AGE_SECONDS=120`; `GET /api/v1/workers/nearby/{report_id}` returns up to 10 nearest eligible online/available workers matching complaint type without a radius filter).
 
 ---
 
 ## 4. Backend Startup Commands
 
+**PowerShell:**
 ```powershell
 cd c:\EDI\project\backend
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+**CMD:**
+```cmd
+cd /d c:\EDI\project\backend
+.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
 Verify in your browser:
@@ -85,17 +94,28 @@ Verify in your browser:
 
 1. Ensure `node -v` resolves to `v22.23.5` (`C:\Program Files\nodejs\`) and not an older `node-v20.11.1-win-x64` folder on `PATH`.
 2. `admin/.env` is configured with `VITE_API_URL=` (empty), so Vite's dev proxy (`admin/vite.config.js`) forwards `/api`, `/ws`, `/uploads`, `/docs`, and `/health` to `http://localhost:8000`.
-3. Install dependencies (if needed) and start Vite (`npm.cmd` avoids PowerShell `.ps1` execution policy errors):
+3. Install dependencies (if needed) and start Vite:
+
+   **PowerShell (`npm.cmd` avoids execution policy errors):**
    ```powershell
    $env:Path = "C:\Program Files\nodejs;" + $env:Path
    cd c:\EDI\project\admin
-   npm.cmd install
-   npm.cmd run dev
+   npm.cmd run dev -- --port 5173
    ```
+
+   **CMD:**
+   ```cmd
+   set PATH=C:\Program Files\nodejs;%PATH%
+   cd /d c:\EDI\project\admin
+   npm.cmd run dev -- --port 5173
+   ```
+
 4. Open `http://localhost:5173` and sign in with the seeded admin account from `backend/.env`.
-5. Production build check:
+5. Production lint & build check:
    ```powershell
+   $env:Path = "C:\Program Files\nodejs;" + $env:Path
    cd c:\EDI\project\admin
+   npm.cmd run lint
    npm.cmd run build
    ```
 
@@ -128,17 +148,17 @@ Verify in your browser:
 
 ## 7. Android Emulator Configuration
 
-1. In Android Studio → **Device Manager** (or CLI), start `Pixel_9_API_35`:
+1. On hosts with limited RAM (~7–8 GB), use `Copy_of_Medium_Phone_API_35` with conservative memory instead of `Pixel_9_API_35`:
    ```powershell
-   & "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd Pixel_9_API_35 -gpu swiftshader_indirect
+   & "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd Copy_of_Medium_Phone_API_35 -memory 1792 -cores 2 -no-snapshot-save -gpu swiftshader_indirect
    ```
-   > **Note:** On this PC's AMD Radeon GPU, `-gpu swiftshader_indirect` avoids `gfxstream` `system_server` boot loops on API 35. (`Medium_Phone_API_35` currently has a full `/data` partition and should be wiped or avoided.)
+   > **Note:** Using `-memory 1792 -cores 2` prevents host memory exhaustion and `-gpu swiftshader_indirect` avoids `gfxstream` boot loops on API 35. (`Medium_Phone_API_35` should be wiped or avoided.)
 2. `android/gradle.properties` supports selecting the default backend URL at build time without editing Java source code:
    - Emulator build (`http://10.0.2.2:8000/`):
      ```powershell
      .\gradlew.bat assembleDebug -PBACKEND_TARGET=emulator
      ```
-   - Physical device build (`http://192.168.1.30:8000/` — current default):
+   - Physical device build (`http://192.168.1.35:8000/` — current default):
      ```powershell
      .\gradlew.bat assembleDebug -PBACKEND_TARGET=physical
      ```
@@ -166,7 +186,13 @@ Verify in your browser:
    cd c:\EDI\project\android
    .\deploy.ps1
    ```
-5. The app defaults to `http://192.168.1.30:8000/` (configurable in `android/gradle.properties` via `PHYSICAL_BASE_URL`, or at runtime in the app's **Settings** screen if your LAN IP changes). (`network_security_config.xml` permits HTTP cleartext traffic for dev builds.)
+5. The default `android/gradle.properties` points to `PHYSICAL_BASE_URL=http://192.168.1.35:8000/`. If your Windows Wi-Fi DHCP IPv4 changes (for example `192.168.1.42`), either:
+   - Update it at runtime in the Android app (**Profile → Connection Settings**, or in the **Backend Not Reachable** dialog on launch) to `http://<CURRENT_WIFI_IP>:8000/`, **or**
+   - Rebuild without editing Java code:
+     ```powershell
+     .\gradlew.bat assembleDebug -PPHYSICAL_BASE_URL=http://<CURRENT_WIFI_IP>:8000/
+     ```
+   (`network_security_config.xml` permits HTTP cleartext traffic for dev builds.)
 
 ---
 

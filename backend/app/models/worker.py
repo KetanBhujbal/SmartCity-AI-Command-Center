@@ -57,11 +57,18 @@ class Worker(Base):
     # Operational zone / area label
     area: Mapped[str] = mapped_column(String(255), nullable=False)
 
-    # Registered area coordinates used for Haversine distance calculation
+    # Registered / latest GPS coordinates used for Haversine distance calculation
     latitude:  Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     longitude: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    location_updated_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    location_accuracy_m: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
-    # Optional: specialisation (e.g. "Asphalt patching", "Road marking")
+    # Strict domain specialization for assignment eligibility: "POTHOLE", "WASTE", or NULL (Unclassified)
+    worker_type: Mapped[Optional[str]] = mapped_column(String(16), nullable=True, index=True)
+
+    # Optional: free-text specialization note (e.g. "Asphalt patching")
     specialization: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     # Work-readiness dimension (available / busy)

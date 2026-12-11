@@ -27,14 +27,16 @@ from app.models.worker import Worker
 from app.schemas.worker import (
     WorkerCreate,
     WorkerUpdate,
+    WorkerLocationUpdate,
+    WorkerLocationResponse,
     WorkerResponse,
     WorkerListItem,
-    WorkerNearbyItem,
+    WorkerNearbyResponse,
     ResetPasswordRequest,
 )
 from app.schemas.assignment import AssignmentResponse
 from app.services import worker_service
-from app.utils.security import require_admin
+from app.utils.security import require_admin, require_worker
 
 router = APIRouter(prefix="/workers", tags=["Workers"])
 
@@ -64,11 +66,43 @@ def create_worker(
     summary="List all workers (admin only)",
 )
 def list_workers(
+    worker_type: Optional[str] = Query(
+        None, description="Optional specialization filter: POTHOLE, WASTE, or UNCLASSIFIED"
+    ),
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ):
-    """Return all workers with current active job counts."""
-    return worker_service.list_workers(db)
+    """Return all workers with specialization, current active job counts, and GPS freshness."""
+    return worker_service.list_workers(db, worker_type=worker_type)
+
+
+# ── POST /workers/location ───────────────────────────────────────────────────
+
+@router.post(
+    "/location",
+    response_model=WorkerLocationResponse,
+    summary="Update authenticated worker GPS coordinates (worker only)",
+)
+def update_own_location(
+    payload: WorkerLocationUpdate,
+    current_worker: Worker = Depends(require_worker),
+    db: Session = Depends(get_db),
+):
+    """Update live GPS location for the authenticated worker derived exclusively from JWT."""
+    worker = worker_service.update_worker_location(
+        db,
+        current_worker.id,
+        latitude=payload.latitude,
+        longitude=payload.longitude,
+        accuracy_m=payload.accuracy_m,
+    )
+    return WorkerLocationResponse(
+        status="updated",
+        latitude=worker.latitude,
+        longitude=worker.longitude,
+        location_updated_at=worker.location_updated_at,
+        location_accuracy_m=worker.location_accuracy_m,
+    )
 
 
 # ── GET /workers/performance ──────────────────────────────────────────────────
@@ -89,27 +123,34 @@ def worker_performance(
 
 @router.get(
     "/nearby/{report_id}",
-    response_model=List[WorkerNearbyItem],
-    summary="Get nearby workers for a complaint (admin only)",
-    description="Returns available workers sorted by Haversine distance to the pothole location.",
+    response_model=WorkerNearbyResponse,
+    summary="Get Top 10 nearest eligible workers for a complaint (admin only)",
+    description=(
+        "Returns up to 10 nearest eligible active/online/available workers matching the complaint type "
+        "with GPS updated within 120s, sorted by straight-line Haversine distance ASC, active workload ASC, "
+        "and worker_id ASC."
+    ),
 )
 def nearby_workers(
-    report_id: uuid.UUID = Path(..., description="Pothole report UUID"),
-    limit: int = Query(10, ge=1, le=50),
-    only_available: bool = Query(False, description="Only include AVAILABLE workers"),
+    report_id: uuid.UUID = Path(..., description="Complaint report UUID"),
+    radius_km: Optional[float] = Query(
+        None,
+        deprecated=True,
+        description="Deprecated (ignored): endpoint now automatically returns the Top 10 nearest eligible workers.",
+    ),
+    limit: int = Query(10, ge=1, le=10),
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ):
+    del radius_km  # Legacy param accepted for compatibility only; Top 10 matching enforces no distance cutoff.
     report = db.query(PotholeReport).filter(PotholeReport.id == report_id).first()
     if not report:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report not found")
 
     return worker_service.find_nearby_workers(
         db,
-        target_lat=report.latitude,
-        target_lng=report.longitude,
+        report=report,
         limit=limit,
-        only_available=only_available,
     )
 
 

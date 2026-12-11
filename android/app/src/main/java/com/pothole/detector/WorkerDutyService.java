@@ -14,6 +14,7 @@ import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 
 import com.pothole.detector.data.HeartbeatManager;
+import com.pothole.detector.data.WorkerLocationManager;
 import com.pothole.detector.data.local.AuthPrefs;
 import com.pothole.detector.network.NotificationWebSocketClient;
 
@@ -34,6 +35,7 @@ public class WorkerDutyService extends Service {
     private static final int ONGOING_ID = 42;
 
     @Inject HeartbeatManager heartbeatManager;
+    @Inject WorkerLocationManager workerLocationManager;
 
     private NotificationWebSocketClient socket;
 
@@ -41,18 +43,24 @@ public class WorkerDutyService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         Notification ongoing = ongoingNotification();
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(ONGOING_ID, ongoing, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            int fgType = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
+            if (workerLocationManager.hasLocationPermission()) {
+                fgType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
+            }
+            startForeground(ONGOING_ID, ongoing, fgType);
         } else {
             startForeground(ONGOING_ID, ongoing);
         }
 
         AuthPrefs prefs = new AuthPrefs(this);
         if (!prefs.isLoggedIn() || !prefs.isWorker() || prefs.getToken() == null) {
+            workerLocationManager.stopTracking();
             stopSelf();
             return START_NOT_STICKY;
         }
 
         heartbeatManager.start();
+        workerLocationManager.startTracking();
         if (socket == null) {
             socket = new NotificationWebSocketClient(this, prefs.getToken());
             socket.setListener((title, message, type) -> Log.i(TAG, "Assignment alert: " + title));
@@ -69,6 +77,7 @@ public class WorkerDutyService extends Service {
             socket = null;
         }
         heartbeatManager.stop();
+        workerLocationManager.stopTracking();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE);
         } else {

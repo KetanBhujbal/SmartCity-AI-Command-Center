@@ -14,7 +14,8 @@
     <string name="notification_channel_name">SmartCity Alerts</string>
     <string name="notification_channel_desc">Notifications for SmartCity complaints, assignments, and updates</string>
     <string name="notification_fallback_title">SmartCity update</string>
-    <string name="worker_duty_content">Waiting for assigned SmartCity complaints</string>
+    <string name="worker_duty_content">Sharing on-duty GPS location &amp; waiting for assigned SmartCity complaints</string>
+    <string name="worker_gps_disclosure">On-duty GPS is shared every 30s solely for nearby complaint dispatch and stops automatically on sign out.</string>
     <string name="chatbot_title">SmartCity AI Assistant</string>
     <string name="chatbot_entry_cta">SmartCity AI Assistant</string>
     <string name="chatbot_entry_subtitle">Ask about complaints, status, or guidance (EN / हिं / मर)</string>

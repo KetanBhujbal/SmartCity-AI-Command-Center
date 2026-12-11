@@ -33,24 +33,53 @@ function Toast({ msg, type, onClose }) {
 }
 
 // ── Assign Worker Panel ───────────────────────────────────────────────────────
+function formatGpsTimestamp(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+}
+
 function AssignWorkerPanel({ reportId, reportStatus, isWaste, assignment, onAssigned }) {
   const assignmentId = assignment?.assignment_id
   const afterImageUrl = assignment?.after_image_url
   const completionNotes = assignment?.completion_notes
-  const [workers, setWorkers]   = useState([])
-  const [loading, setLoading]   = useState(false)
-  const [assigning, setAssigning] = useState(null)
-  const [loaded, setLoaded]     = useState(false)
+  const [nearbyMeta, setNearbyMeta] = useState(null)
+  const [workers, setWorkers]       = useState([])
+  const [loading, setLoading]       = useState(false)
+  const [assigning, setAssigning]   = useState(null)
+  const [loaded, setLoaded]         = useState(false)
+  const [loadError, setLoadError]   = useState('')
   const [rejectReason, setRejectReason] = useState('')
   const [showRejectInput, setShowRejectInput] = useState(null)
 
+  const canAssign = ['verified', 'assigned'].includes(reportStatus)
+  const domainLabel = isWaste ? 'WASTE' : 'POTHOLE'
+
   const loadWorkers = useCallback(() => {
     setLoading(true)
-    fetchNearbyWorkers(reportId, 15)
-      .then(w => { setWorkers(w); setLoaded(true) })
-      .catch(() => {})
+    setLoadError('')
+    fetchNearbyWorkers(reportId, 10)
+      .then(res => {
+        if (Array.isArray(res)) {
+          setWorkers(res)
+          setNearbyMeta(null)
+        } else {
+          setNearbyMeta(res)
+          setWorkers(res?.workers || [])
+        }
+        setLoaded(true)
+      })
+      .catch(err => {
+        setLoadError(err?.message || 'Failed to load eligible workers')
+      })
       .finally(() => setLoading(false))
   }, [reportId])
+
+  useEffect(() => {
+    if (canAssign) {
+      loadWorkers()
+    }
+  }, [canAssign, loadWorkers])
 
   async function handleAssign(workerId) {
     setAssigning(workerId)
@@ -63,6 +92,7 @@ function AssignWorkerPanel({ reportId, reportStatus, isWaste, assignment, onAssi
       onAssigned()
     } catch (e) {
       alert(e.message)
+      loadWorkers()
     } finally {
       setAssigning(null)
     }
@@ -85,71 +115,147 @@ function AssignWorkerPanel({ reportId, reportStatus, isWaste, assignment, onAssi
     } catch (e) { alert(e?.detail || e?.message || 'Failed to reject') }
   }
 
-  const canAssign = ['verified', 'assigned'].includes(reportStatus)
-
   return (
     <div className="card" style={{ marginTop: 16 }}>
-      <div className="card-title">👷 Worker Assignment</div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div className="card-title" style={{ marginBottom: 0 }}>👷 Top 10 Nearest Eligible Workers</div>
+          <span className="badge" style={{
+            background: isWaste ? 'rgba(16,185,129,0.14)' : 'rgba(37,99,235,0.14)',
+            color: isWaste ? '#34d399' : '#60a5fa',
+            border: `1px solid ${isWaste ? 'rgba(16,185,129,0.35)' : 'rgba(59,130,246,0.35)'}`,
+          }}>
+            {domainLabel}
+          </span>
+        </div>
+        {canAssign && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {loaded && (
+              <span style={{
+                fontSize: 12, fontWeight: 600, padding: '3px 9px', borderRadius: 999,
+                background: 'var(--surface-2)', border: '1px solid var(--border)', color: 'var(--text)',
+              }}>
+                {workers.length} {workers.length === 1 ? 'worker' : 'workers'} shown
+                {nearbyMeta?.total_eligible != null && nearbyMeta.total_eligible > workers.length
+                  ? ` of ${nearbyMeta.total_eligible} eligible`
+                  : ` (max ${nearbyMeta?.max_workers ?? 10})`}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={loadWorkers}
+              disabled={loading}
+              style={{ padding: '7px 14px', borderRadius: 8, border: 'none', background: 'var(--primary)', color: '#fff', cursor: 'pointer', fontWeight: 600, fontSize: 12 }}>
+              {loading ? 'Refreshing…' : '↻ Refresh Workers'}
+            </button>
+          </div>
+        )}
+      </div>
 
       {canAssign && (
         <>
-          {!loaded ? (
-            <button
-              onClick={loadWorkers}
-              style={{ padding: '9px 20px', borderRadius: 8, border: 'none', background: 'var(--primary)', color: '#fff', cursor: 'pointer', fontWeight: 600 }}>
-              {loading ? 'Loading Workers…' : '🔍 Find Nearby Workers'}
-            </button>
-          ) : (
+          {loadError && (
+            <div style={{ color: 'var(--high)', fontSize: 12, marginBottom: 10 }}>⚠ {loadError}</div>
+          )}
+
+          {loaded && (
             <>
-              <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 0 }}>
-                Workers sorted by distance from {isWaste ? 'waste complaint' : 'pothole'} location. Available workers shown first.
+              <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 0, marginBottom: 10 }}>
+                Automatically ranked top {nearbyMeta?.max_workers ?? 10} online, active, available{' '}
+                <strong>{domainLabel}</strong> workers with fresh GPS sorted by nearest distance, then lowest workload.{' '}
+                <span style={{ opacity: 0.88 }}>
+                  {nearbyMeta?.distance_note || 'Straight-line Haversine distance (not driving distance or travel time).'}
+                </span>
               </p>
               {workers.length === 0 ? (
-                <div style={{ color: 'var(--muted)', fontSize: 13 }}>No workers found.</div>
+                <div style={{
+                  padding: '14px 16px',
+                  borderRadius: 10,
+                  background: 'rgba(245,158,11,0.08)',
+                  border: '1px solid rgba(245,158,11,0.3)',
+                  color: 'var(--text)',
+                  fontSize: 13,
+                }}>
+                  <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                    No eligible {domainLabel} workers available
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                    {nearbyMeta?.message || 'No online, available workers with matching specialization, free capacity, and fresh GPS were found. Click Refresh Workers after a worker updates GPS.'}
+                  </div>
+                </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {workers.map((w, i) => (
-                    <div key={w.id} style={{
-                      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                      padding: '12px 14px', borderRadius: 10,
-                      background: w.availability_status === 'available' ? 'rgba(34,197,94,0.06)' : 'var(--surface-2)',
-                      border: `1px solid ${w.availability_status === 'available' ? 'rgba(34,197,94,0.3)' : 'var(--border)'}`,
-                    }}>
-                      <div>
-                        <div style={{ fontWeight: 600, fontSize: 14 }}>
-                          {i === 0 && w.availability_status === 'available' && (
-                            <span style={{ fontSize: 10, background: 'var(--low)', color: '#fff', borderRadius: 4, padding: '1px 5px', marginRight: 6 }}>★ RECOMMENDED</span>
-                          )}
-                          {w.full_name}
-                          <span style={{ marginLeft: 8, fontFamily: 'monospace', fontSize: 11, color: 'var(--muted)' }}>{w.worker_id}</span>
+                  {workers.map((w, i) => {
+                    const rank = w.rank ?? (i + 1)
+                    const gpsTime = formatGpsTimestamp(w.location_updated_at)
+                    return (
+                      <div key={w.id} style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+                        padding: '12px 14px', borderRadius: 10, flexWrap: 'wrap',
+                        background: rank === 1 ? 'rgba(34,197,94,0.08)' : 'var(--surface-2)',
+                        border: `1px solid ${rank === 1 ? 'rgba(34,197,94,0.35)' : 'var(--border)'}`,
+                      }}>
+                        <div>
+                          <div style={{ fontWeight: 600, fontSize: 14, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                            <span style={{
+                              fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 999,
+                              background: rank === 1 ? 'rgba(34,197,94,0.22)' : 'rgba(148,163,184,0.18)',
+                              color: rank === 1 ? '#16a34a' : 'var(--text)',
+                            }}>
+                              #{rank}
+                            </span>
+                            {rank === 1 && (
+                              <span style={{ fontSize: 10, background: 'var(--low)', color: '#fff', borderRadius: 4, padding: '2px 7px', fontWeight: 700 }}>
+                                ★ Recommended Nearest
+                              </span>
+                            )}
+                            <span>{w.full_name}</span>
+                            <span style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--muted)' }}>{w.worker_id}</span>
+                            <span style={{
+                              fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 4,
+                              background: w.worker_type === 'WASTE' ? 'rgba(16,185,129,0.14)' : 'rgba(37,99,235,0.14)',
+                              color: w.worker_type === 'WASTE' ? '#34d399' : '#60a5fa',
+                            }}>
+                              {w.worker_type}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
+                            📍 {w.area} &nbsp;·&nbsp;
+                            📏 <strong>{w.distance_km} km</strong> (Haversine straight-line) &nbsp;·&nbsp;
+                            🔧 {w.active_jobs}/{w.max_workload ?? 5} workload &nbsp;·&nbsp;
+                            🛰️ {w.location_age_seconds != null ? `${w.location_age_seconds}s ago` : 'recent'}
+                            {gpsTime ? ` (${gpsTime})` : ''}
+                            {w.location_accuracy_m != null ? ` ±${Math.round(w.location_accuracy_m)}m` : ''}
+                          </div>
                         </div>
-                        <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-                          📍 {w.area} &nbsp;·&nbsp;
-                          📏 {w.distance_km === 9999 ? '? km' : `${w.distance_km} km`} &nbsp;·&nbsp;
-                          🔧 {w.active_jobs} active jobs
-                        </div>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span style={{
-                          fontSize: 11, padding: '3px 8px', borderRadius: 20,
-                          background: w.availability_status === 'available' ? 'rgba(34,197,94,0.2)' : 'rgba(245,158,11,0.2)',
-                          color: w.availability_status === 'available' ? '#16a34a' : '#b45309',
-                        }}>
-                          {w.availability_status}
-                        </span>
-                        <button
-                          onClick={() => handleAssign(w.id)}
-                          disabled={assigning === w.id}
-                          style={{
-                            padding: '6px 16px', borderRadius: 8, border: 'none',
-                            background: 'var(--primary)', color: '#fff', fontWeight: 600,
-                            cursor: 'pointer', fontSize: 12, opacity: assigning === w.id ? 0.6 : 1,
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span style={{
+                            fontSize: 11, padding: '3px 8px', borderRadius: 20,
+                            background: 'rgba(59,130,246,0.16)', color: '#60a5fa', fontWeight: 600,
                           }}>
-                          {assigning === w.id ? '…' : (reportStatus === 'assigned' ? 'Reassign' : 'Assign')}
-                        </button>
+                            {w.presence_status || 'online'}
+                          </span>
+                          <span style={{
+                            fontSize: 11, padding: '3px 8px', borderRadius: 20,
+                            background: 'rgba(34,197,94,0.2)', color: '#16a34a', fontWeight: 600,
+                          }}>
+                            {w.availability_status}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleAssign(w.id)}
+                            disabled={assigning === w.id}
+                            style={{
+                              padding: '7px 16px', borderRadius: 8, border: 'none',
+                              background: 'var(--primary)', color: '#fff', fontWeight: 600,
+                              cursor: 'pointer', fontSize: 12, opacity: assigning === w.id ? 0.6 : 1,
+                            }}>
+                            {assigning === w.id ? '…' : (reportStatus === 'assigned' ? 'Reassign' : 'Assign')}
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               )}
             </>

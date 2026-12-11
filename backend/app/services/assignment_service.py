@@ -12,23 +12,31 @@ Reassignment:
   New assignment: is_current=True, status=assigned
 """
 import logging
+import threading
 import uuid
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.models.pothole_report import PotholeReport, ReportStatus
 from app.models.user import User, UserRole
 from app.models.worker import Worker, AvailabilityStatus
 from app.models.worker_assignment import WorkerAssignment, AssignmentStatus
 from app.models.status_history import StatusHistory
-from app.services.worker_service import refresh_worker_availability
+from app.services.worker_service import (
+    evaluate_worker_for_complaint,
+    get_ranked_eligible_workers,
+    refresh_worker_availability,
+)
 from app.utils.storage import save_image_from_bytes
 import app.services.notification_service as ns
 
 log = logging.getLogger(__name__)
+_SQLITE_ASSIGN_LOCK = threading.Lock()
 
 
 def _get_admin_id(db: Session) -> Optional[uuid.UUID]:
@@ -39,8 +47,11 @@ def _get_admin_id(db: Session) -> Optional[uuid.UUID]:
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
-def _get_report(db: Session, report_id: uuid.UUID) -> PotholeReport:
-    r = db.query(PotholeReport).filter(PotholeReport.id == report_id).first()
+def _get_report(db: Session, report_id: uuid.UUID, lock: bool = False) -> PotholeReport:
+    q = db.query(PotholeReport).filter(PotholeReport.id == report_id)
+    if lock:
+        q = q.with_for_update()
+    r = q.first()
     if not r:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report not found")
     return r
@@ -53,8 +64,11 @@ def _get_assignment(db: Session, assignment_id: uuid.UUID) -> WorkerAssignment:
     return a
 
 
-def _get_worker(db: Session, worker_pk: uuid.UUID) -> Worker:
-    w = db.query(Worker).filter(Worker.id == worker_pk).first()
+def _get_worker(db: Session, worker_pk: uuid.UUID, lock: bool = False) -> Worker:
+    q = db.query(Worker).filter(Worker.id == worker_pk)
+    if lock:
+        q = q.with_for_update()
+    w = q.first()
     if not w:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Worker not found")
     if not w.is_active:
@@ -92,59 +106,113 @@ def assign_worker(
     worker_pk: uuid.UUID,
     admin_id: uuid.UUID,
     note: Optional[str] = None,
+    radius_km: Optional[float] = None,
+    *,
+    is_reassign: bool = False,
 ) -> WorkerAssignment:
     """
-    Assign a worker to a complaint.
-    Requires complaint status to be 'verified' (or 'assigned' for reassign path).
+    Assign or reassign a worker to a complaint with strict server-side enforcement
+    of specialization, availability/workload, GPS freshness, and current Top 10 ranking.
     """
-    report = _get_report(db, report_id)
-    worker = _get_worker(db, worker_pk)
+    del radius_km  # Legacy param ignored; server enforces Top 10 nearest eligible workers.
+    cfg = get_settings()
+    top_cap = cfg.nearby_workers_limit
+    is_sqlite = bool(db.bind and db.bind.dialect.name == "sqlite")
+    guard = _SQLITE_ASSIGN_LOCK if is_sqlite else nullcontext()
 
-    if report.status not in (ReportStatus.verified, ReportStatus.assigned):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Cannot assign: report status is '{report.status.value}'. Must be 'verified'.",
+    with guard:
+        report = _get_report(db, report_id, lock=not is_sqlite)
+        worker = _get_worker(db, worker_pk, lock=not is_sqlite)
+
+        allowed_statuses = (ReportStatus.verified, ReportStatus.assigned) if is_reassign else (ReportStatus.verified,)
+        if report.status not in allowed_statuses:
+            if report.status == ReportStatus.assigned and not is_reassign:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Complaint is already assigned. Use the reassign endpoint to change workers.",
+                )
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Cannot assign: report status is '{report.status.value}'. Must be 'verified'.",
+            )
+
+        existing = (
+            db.query(WorkerAssignment)
+            .filter(WorkerAssignment.complaint_id == report_id, WorkerAssignment.is_current == True)
+            .first()
+        )
+        if existing and existing.worker_id == worker_pk:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Complaint is already assigned to this worker.",
+            )
+        if existing and not is_reassign:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Complaint already has an active worker assignment.",
+            )
+
+        eligible, reason, dist_km, _, _, _ = evaluate_worker_for_complaint(
+            db,
+            worker,
+            report,
+        )
+        if not eligible:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=reason or "Worker is not eligible for this assignment.",
+            )
+
+        ranked_top_n = get_ranked_eligible_workers(db, report, limit=top_cap)
+        top_n_ids = {item[0].id for item in ranked_top_n}
+        if worker.id not in top_n_ids:
+            complaint_type = (getattr(report, "complaint_type", None) or "POTHOLE").upper()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"Selected worker {worker.worker_id} is outside the current Top {top_cap} "
+                    f"nearest eligible {complaint_type} workers. Refresh the worker list and select from the Top {top_cap}."
+                ),
+            )
+
+        old_worker_id = None
+        if existing:
+            old_worker_id = existing.worker_id
+            existing.is_current = False
+            existing.status = AssignmentStatus.reassigned
+            db.flush()
+            refresh_worker_availability(db, old_worker_id, commit=False)
+
+        assignment = WorkerAssignment(
+            complaint_id=report_id,
+            worker_id=worker_pk,
+            assigned_by=admin_id,
+            assigned_at=datetime.now(timezone.utc),
+            status=AssignmentStatus.assigned,
+            is_current=True,
+            completion_notes=note,
+        )
+        db.add(assignment)
+
+        old_status = report.status
+        report.status = ReportStatus.assigned
+        report.updated_at = datetime.now(timezone.utc)
+        _add_status_history(
+            db,
+            report,
+            old_status,
+            ReportStatus.assigned,
+            admin_id,
+            reason=(
+                f"Assigned to worker {worker.worker_id} "
+                f"({worker.worker_type}, {dist_km:.2f} km Haversine)"
+            ),
         )
 
-    # Mark any existing current assignment as superseded
-    existing = (
-        db.query(WorkerAssignment)
-        .filter(WorkerAssignment.complaint_id == report_id, WorkerAssignment.is_current == True)
-        .first()
-    )
-    if existing:
-        old_worker_id = existing.worker_id
-        existing.is_current = False
-        existing.status = AssignmentStatus.reassigned
-        # Refresh old worker's availability
         db.flush()
-        refresh_worker_availability(db, old_worker_id)
-
-    # Create new assignment
-    assignment = WorkerAssignment(
-        complaint_id=report_id,
-        worker_id=worker_pk,
-        assigned_by=admin_id,
-        assigned_at=datetime.now(timezone.utc),
-        status=AssignmentStatus.assigned,
-        is_current=True,
-        completion_notes=note,
-    )
-    db.add(assignment)
-
-    # Update report status
-    old_status = report.status
-    report.status = ReportStatus.assigned
-    report.updated_at = datetime.now(timezone.utc)
-    _add_status_history(db, report, old_status, ReportStatus.assigned, admin_id,
-                        reason=f"Assigned to worker {worker.worker_id}")
-
-    db.commit()
-    db.refresh(assignment)
-
-    # Update worker availability
-    refresh_worker_availability(db, worker_pk)
-    db.refresh(assignment)
+        refresh_worker_availability(db, worker_pk, commit=False)
+        db.commit()
+        db.refresh(assignment)
 
     # ── Notifications (after commit — never block the assignment) ─────────────
     try:
@@ -195,9 +263,18 @@ def reassign_worker(
     new_worker_pk: uuid.UUID,
     admin_id: uuid.UUID,
     reason: Optional[str] = None,
+    radius_km: Optional[float] = None,
 ) -> WorkerAssignment:
-    """Reassign a complaint to a different worker. Preserves assignment history."""
-    return assign_worker(db, report_id, new_worker_pk, admin_id, note=reason)
+    """Reassign a complaint to a different eligible Top 10 worker. Preserves assignment history."""
+    del radius_km
+    return assign_worker(
+        db,
+        report_id,
+        new_worker_pk,
+        admin_id,
+        note=reason,
+        is_reassign=True,
+    )
 
 
 # ── Start work ────────────────────────────────────────────────────────────────

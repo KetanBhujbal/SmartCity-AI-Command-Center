@@ -165,9 +165,12 @@ public class LoginFragment extends Fragment {
                 String mobile = profile != null ? profile.mobile   : "";
                 String id     = profile != null ? profile.id       : "";
                 String wId    = profile != null ? profile.workerId : "";
+                String wType  = profile != null ? profile.workerType : "";
+                String area   = profile != null ? profile.area : "";
+                String spec   = profile != null ? profile.specialization : "";
 
                 new AuthPrefs(requireContext())
-                        .saveWorkerSession(token, id, wId, name, email, mobile);
+                        .saveWorkerSession(token, id, wId, name, email, mobile, wType, area, spec);
                 Toast.makeText(requireContext(), "Welcome, Worker " + wId + "!", Toast.LENGTH_SHORT).show();
                 ((AuthActivity) requireActivity()).startWorker();
             }

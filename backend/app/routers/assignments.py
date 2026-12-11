@@ -51,7 +51,7 @@ def assign_worker(
     db: Session = Depends(get_db),
     current_admin: User = Depends(require_admin),
 ):
-    """Assign a verified complaint to the selected worker."""
+    """Assign a verified complaint to an eligible worker within the current Top 10 nearest workers."""
     assignment = assignment_service.assign_worker(
         db,
         report_id=payload.complaint_id,
@@ -81,7 +81,7 @@ def reassign_worker(
     db: Session = Depends(get_db),
     current_admin: User = Depends(require_admin),
 ):
-    """Reassign a complaint. Old assignment is preserved as history."""
+    """Reassign a complaint to an eligible Top 10 worker. Old assignment is preserved as history."""
     assignment = assignment_service.reassign_worker(
         db,
         report_id=report_id,

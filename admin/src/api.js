@@ -165,8 +165,9 @@ export async function confirmDuplicate(id, action, reason = '') {
 
 // ── Workers ───────────────────────────────────────────────────────────────────
 
-export async function fetchWorkers() {
-  return handle(await fetch(`${BASE}/workers/`, { headers: authHeaders() }))
+export async function fetchWorkers(workerType = '') {
+  const qs = workerType ? `?worker_type=${encodeURIComponent(workerType)}` : ''
+  return handle(await fetch(`${BASE}/workers/${qs}`, { headers: authHeaders() }))
 }
 
 export async function fetchWorker(id) {
@@ -220,7 +221,8 @@ export async function fetchWorkerAssignments(id) {
 }
 
 export async function fetchNearbyWorkers(reportId, limit = 10) {
-  return handle(await fetch(`${BASE}/workers/nearby/${reportId}?limit=${limit}`, { headers: authHeaders() }))
+  const params = new URLSearchParams({ limit: String(limit) })
+  return handle(await fetch(`${BASE}/workers/nearby/${reportId}?${params}`, { headers: authHeaders() }))
 }
 
 // ── Assignments ───────────────────────────────────────────────────────────────
@@ -229,7 +231,11 @@ export async function assignWorker(complaintId, workerId, note = '') {
   return handle(await fetch(`${BASE}/assignments/`, {
     method: 'POST',
     headers: authHeaders(),
-    body: JSON.stringify({ complaint_id: complaintId, worker_id: workerId, note }),
+    body: JSON.stringify({
+      complaint_id: complaintId,
+      worker_id: workerId,
+      note,
+    }),
   }))
 }
 
@@ -237,7 +243,10 @@ export async function reassignWorker(reportId, newWorkerId, reason = '') {
   return handle(await fetch(`${BASE}/assignments/reassign/${reportId}`, {
     method: 'POST',
     headers: authHeaders(),
-    body: JSON.stringify({ new_worker_id: newWorkerId, reason }),
+    body: JSON.stringify({
+      new_worker_id: newWorkerId,
+      reason,
+    }),
   }))
 }
 

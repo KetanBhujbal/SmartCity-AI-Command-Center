@@ -59,6 +59,19 @@
                 android:textColor="@color/nav_active"
                 android:textSize="12sp" />
 
+            <TextView
+                android:id="@+id/tvWorkerSpecialization"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp"
+                android:background="@drawable/chip_bg"
+                android:text="Specialization: Loading…"
+                android:textColor="@color/accent_text"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
             <!-- Presence status row -->
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -96,6 +109,47 @@
 
             </LinearLayout>
 
+        </LinearLayout>
+
+        <!-- Duty GPS Disclosure & Live Tracking Card -->
+        <LinearLayout
+            android:id="@+id/cardGpsStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/card_bg"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <TextView
+                android:id="@+id/tvGpsTrackingStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="📍 Initializing on-duty GPS…"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvLocationDisclosure"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/worker_gps_disclosure"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnEnableGps"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginTop="4dp"
+                android:paddingHorizontal="4dp"
+                android:text="Enable Location / Grant Permission"
+                android:textAllCaps="false"
+                android:textColor="@color/accent_text"
+                android:visibility="gone" />
         </LinearLayout>
 
         <!-- Stats row -->

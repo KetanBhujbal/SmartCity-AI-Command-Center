@@ -9,7 +9,9 @@ import android.util.Log;
 import android.view.View;
 import android.widget.ImageButton;
 import android.widget.TextView;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
 import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
 import androidx.navigation.ui.NavigationUI;
@@ -19,12 +21,16 @@ import com.pothole.detector.NotificationNavigator;
 import com.pothole.detector.R;
 import com.pothole.detector.WorkerDutyService;
 import com.pothole.detector.data.HeartbeatManager;
+import com.pothole.detector.data.WorkerLocationManager;
 import com.pothole.detector.data.api.ApiService;
 import com.pothole.detector.data.api.UnreadCountResponse;
+import com.pothole.detector.data.api.WorkerProfile;
 import com.pothole.detector.data.local.AuthPrefs;
 import com.pothole.detector.ui.auth.AuthActivity;
 import com.pothole.detector.ui.chatbot.ChatbotSessionStore;
 import dagger.hilt.android.AndroidEntryPoint;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import javax.inject.Inject;
 import retrofit2.Call;
@@ -44,6 +50,7 @@ public class WorkerActivity extends AppCompatActivity {
     private static final String TAG = "WorkerActivity";
 
     @Inject HeartbeatManager heartbeatManager;
+    @Inject WorkerLocationManager workerLocationManager;
     @Inject ApiService        apiService;
     @Inject ChatbotSessionStore chatbotSessionStore;
 
@@ -100,9 +107,31 @@ public class WorkerActivity extends AppCompatActivity {
             }
         });
         NotificationNavigator.open(navController, getIntent(), true);
+        requestWorkerPermissionsIfNeeded();
+    }
+
+    public void requestWorkerPermissionsIfNeeded() {
+        List<String> needed = new ArrayList<>();
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.ACCESS_FINE_LOCATION);
+            needed.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+        }
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 42);
+            needed.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (!needed.isEmpty()) {
+            ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), 42);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 42) {
+            startWorkerDutyService();
+            workerLocationManager.refreshTracking();
         }
     }
 
@@ -113,17 +142,48 @@ public class WorkerActivity extends AppCompatActivity {
         NotificationNavigator.open(navController, intent, true);
     }
 
-    // ── Presence heartbeat + real-time notifications lifecycle ────────────────
+    // ── Presence heartbeat + GPS + real-time notifications lifecycle ──────────
 
     @Override
     protected void onStart() {
         super.onStart();
         registerFcmTokenIfNeeded();
         refreshNotificationBadge();
+        refreshWorkerProfileFromServer();
+        startWorkerDutyService();
+        Log.d(TAG, "onStart — worker duty service started");
+    }
+
+    private void startWorkerDutyService() {
+        if (!prefs.isLoggedIn() || !prefs.isWorker()) return;
         Intent duty = new Intent(this, WorkerDutyService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(duty);
         else startService(duty);
-        Log.d(TAG, "onStart — worker duty service started");
+    }
+
+    private void refreshWorkerProfileFromServer() {
+        String token = prefs.getToken();
+        if (token == null) return;
+        apiService.workerMe("Bearer " + token).enqueue(new Callback<WorkerProfile>() {
+            @Override
+            public void onResponse(@NonNull Call<WorkerProfile> call, @NonNull Response<WorkerProfile> response) {
+                if (response.isSuccessful() && response.body() != null) {
+                    WorkerProfile p = response.body();
+                    prefs.saveWorkerSession(
+                            token,
+                            p.id != null ? p.id : prefs.getUserId(),
+                            p.workerId != null ? p.workerId : prefs.getWorkerIdStr(),
+                            p.fullName != null ? p.fullName : prefs.getName(),
+                            p.email != null ? p.email : prefs.getEmail(),
+                            p.mobile != null ? p.mobile : prefs.getPhone(),
+                            p.workerType,
+                            p.area,
+                            p.specialization
+                    );
+                }
+            }
+            @Override public void onFailure(@NonNull Call<WorkerProfile> call, @NonNull Throwable t) {}
+        });
     }
 
     @Override
@@ -181,6 +241,7 @@ public class WorkerActivity extends AppCompatActivity {
     // ── Logout ────────────────────────────────────────────────────────────────
 
     public void logout() {
+        workerLocationManager.stopTracking();
         stopService(new Intent(this, WorkerDutyService.class));
         heartbeatManager.stop();
         String token = prefs.getToken();

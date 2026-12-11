@@ -181,6 +181,13 @@ async def lifespan(app: FastAPI):
         log.warning("Waste complaint migration failed (non-fatal): %s", exc)
 
     try:
+        from migrate_worker_specialization_gps import run_migration as _run_worker_spec_migration
+        _run_worker_spec_migration()
+        log.info("Worker specialization & GPS migration completed OK")
+    except Exception as exc:
+        log.warning("Worker specialization & GPS migration failed (non-fatal): %s", exc)
+
+    try:
         from app.services.waste_inference import load_waste_model
         load_waste_model()
     except Exception as exc:

@@ -242,7 +242,7 @@ class TestWasteComplaintsAndIsolation:
         )
         assert v.status_code == 200
 
-        # 2. Create a worker & assign to waste complaint
+        # 2. Create a specialized WASTE worker, log in to update GPS at report location, & assign
         worker_code = f"WRK-W-{uuid.uuid4().hex[:6]}"
         w_resp = client.post(
             "/api/v1/workers/",
@@ -253,11 +253,26 @@ class TestWasteComplaintsAndIsolation:
                 "email": f"{worker_code.lower()}@test.com",
                 "password": "Worker@1234",
                 "area": "Zone A",
+                "worker_type": "WASTE",
             },
             headers=auth_headers,
         )
         assert w_resp.status_code == 201, w_resp.text
         worker_uuid = w_resp.json()["id"]
+
+        login_resp = client.post(
+            "/api/v1/auth/worker-login",
+            data={"username": worker_code, "password": "Worker@1234"},
+        )
+        assert login_resp.status_code == 200, login_resp.text
+        worker_headers = {"Authorization": f"Bearer {login_resp.json()['access_token']}"}
+
+        loc_resp = client.post(
+            "/api/v1/workers/location",
+            json={"latitude": 12.9352, "longitude": 77.6245, "accuracy_m": 10.0},
+            headers=worker_headers,
+        )
+        assert loc_resp.status_code == 200, loc_resp.text
 
         assign_resp = client.post(
             "/api/v1/assignments/",
@@ -267,14 +282,7 @@ class TestWasteComplaintsAndIsolation:
         assert assign_resp.status_code in (200, 201), assign_resp.text
         assignment_id = assign_resp.json()["assignment_id"]
 
-        # 3. Login as worker and confirm waste metadata in /assignments/my & detail
-        login_resp = client.post(
-            "/api/v1/auth/worker-login",
-            data={"username": worker_code, "password": "Worker@1234"},
-        )
-        assert login_resp.status_code == 200, login_resp.text
-        worker_headers = {"Authorization": f"Bearer {login_resp.json()['access_token']}"}
-
+        # 3. Confirm waste metadata in /assignments/my & detail
         my_resp = client.get("/api/v1/assignments/my", headers=worker_headers)
         assert my_resp.status_code == 200
         match = [a for a in my_resp.json() if a["complaint_id"] == report_id]

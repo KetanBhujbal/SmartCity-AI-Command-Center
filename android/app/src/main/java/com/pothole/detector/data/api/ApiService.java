@@ -57,6 +57,13 @@ public interface ApiService {
     @GET("api/v1/auth/worker-me")
     Call<WorkerProfile> workerMe(@Header("Authorization") String bearerToken);
 
+    // ── Worker: GPS Location Update ───────────────────────────────────────────
+    @POST("api/v1/workers/location")
+    Call<WorkerLocationResponse> updateWorkerLocation(
+            @Header("Authorization") String bearerToken,
+            @Body WorkerLocationRequest body
+    );
+
     // ── Presence: Heartbeat ───────────────────────────────────────────────────
     // Called every ~25 seconds while the app is active and the user is authenticated.
     // Backend records SERVER time as last_seen — never trusts client timestamps.

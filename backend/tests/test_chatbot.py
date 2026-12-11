@@ -481,3 +481,25 @@ class TestMultilingualFollowUpAndErrors:
         blocked = client.post("/api/v1/chatbot/chat", headers=headers, json={"message": "3"})
         assert blocked.status_code == 429
         assert blocked.json()["error_code"] == "RATE_LIMIT_EXCEEDED"
+
+    def test_system_prompt_enforces_mobile_markdown_and_no_tables(self, client, monkeypatch):
+        data = _seed_actors_and_records()
+        capture = {"calls": []}
+        monkeypatch.setattr(chatbot_service, "get_settings", lambda: _test_settings())
+        monkeypatch.setattr(
+            chatbot_service,
+            "_get_groq_client",
+            lambda cfg: _FakeGroqClient(capture, reply_text="### Summary\n- **Status:** Assigned"),
+        )
+
+        resp = client.post(
+            "/api/v1/chatbot/chat",
+            headers={"Authorization": f"Bearer {data['citizen1_token']}"},
+            json={"message": "Summarize my complaints."},
+        )
+        assert resp.status_code == 200
+        sys_prompt = capture["calls"][0]["messages"][0]["content"]
+        assert "NEVER use Markdown tables" in sys_prompt
+        assert "bullet points" in sys_prompt
+        assert "numbered steps" in sys_prompt
+        assert "Authenticated Role: CITIZEN" in sys_prompt

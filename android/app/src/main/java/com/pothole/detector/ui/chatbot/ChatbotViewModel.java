@@ -96,15 +96,19 @@ public class ChatbotViewModel extends ViewModel {
 
     public static String buildWelcomeMessage(boolean isWorker) {
         if (isWorker) {
-            return "Hello! I'm SmartCity AI Assistant for Field Crew.\n\n"
-                    + "I can help you inspect your assigned tasks, summarize pending and in-progress jobs, "
-                    + "recommend which task to complete first, and share pothole repair or waste handling steps.\n\n"
-                    + "You can ask in English, हिन्दी, or मराठी.";
+            return "### SmartCity AI Assistant (Field Crew)\n\n"
+                    + "I can help you stay on top of your fieldwork:\n"
+                    + "- Inspect your **assigned, in-progress, and completed** jobs\n"
+                    + "- Recommend which task to prioritize **first** by urgency and safety\n"
+                    + "- Share **pothole repair** or **waste handling** workflow steps\n\n"
+                    + "Ask in **English**, **हिन्दी**, or **मराठी**.";
         }
-        return "Hello! I'm SmartCity AI Assistant.\n\n"
-                + "I can check your submitted complaints, explain pothole severity or waste categories "
-                + "(Hazardous, Non-Recyclable, Organic, Recyclable), and guide you through reporting.\n\n"
-                + "You can ask in English, हिन्दी, or मराठी.";
+        return "### SmartCity AI Assistant\n\n"
+                + "I can help you manage your civic reports:\n"
+                + "- Check your complaint **status and assigned worker**\n"
+                + "- Explain **pothole severity** and **waste categories** (`Hazardous`, `Non-Recyclable`, `Organic`, `Recyclable`)\n"
+                + "- Guide you step by step through **Camera** or **Gallery** reporting\n\n"
+                + "Ask in **English**, **हिन्दी**, or **मराठी**.";
     }
 
     /**
